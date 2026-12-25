@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app import config, guardrails
+from app import guardrails
 from app.agents.dag import KNOWN_AGENTS, to_dicts, validate_and_repair
 from app.agents.tools.builtin import AGENT_SCOPES
 from app.agents.tools.registry import registry

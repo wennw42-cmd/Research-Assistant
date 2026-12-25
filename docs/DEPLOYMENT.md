@@ -67,6 +67,18 @@ node scripts/audit_frontend.mjs \
 - 上传/解析一份 PDF 后重启服务，文献仍在；
 - `/health` 监控连续 24 小时无失败。
 
+## 官方测试用例导入
+
+将赛事官方 `pdf/` 目录放到本地后，对已部署服务执行批量导入：
+
+```bash
+python scripts/import_official_pdfs.py \
+  --pdf-dir pdf \
+  --base-url https://<你的域名>
+```
+
+脚本会递归扫描 PDF、分批上传、跳过重复文件并轮询 `/api/papers` 直到解析完成；正式评审前应覆盖 v1/v7、扫描件与 500+ 页长文三类用例。
+
 ## 可用性监控
 
 仓库提供 `.github/workflows/uptime.yml`。在 GitHub 仓库的 **Settings → Secrets and variables → Actions → Variables** 添加：

@@ -2190,8 +2190,8 @@ def _tikz_radar_body(plan: Plan, rows: Sequence[dict[str, Any]], title: str | No
     ticks = [i * step for i in range(n_metric)]
     labels = [_pgf_text(m.disp) for m in metrics]
     opts = [
-        rf"width=10cm",
-        rf"height=10cm",
+        r"width=10cm",
+        r"height=10cm",
         r"title={" + _tex_escape(title or "") + "}" if str(title or "").strip() else "",
         r"xtick={" + ",".join(_tex_num(t) for t in ticks) + "}",
         r"xticklabels={" + ",".join(labels) + "}",

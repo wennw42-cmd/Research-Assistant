@@ -117,8 +117,8 @@ export function createScrollSync(
   const idleMs = options.idleMs ?? 120;
   const minDelta = options.minDelta ?? 1;
 
-  let anchors: Record<Side, Anchor[]> = { left: [], right: [] };
-  let byId: Record<Side, Map<string, Anchor>> = {
+  const anchors: Record<Side, Anchor[]> = { left: [], right: [] };
+  const byId: Record<Side, Map<string, Anchor>> = {
     left: new Map(),
     right: new Map(),
   };

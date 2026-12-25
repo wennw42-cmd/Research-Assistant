@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 
 _CJK_RE = re.compile(r"[㐀-鿿぀-ヿ가-힯]")
 _TIKTOKEN = None

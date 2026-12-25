@@ -429,7 +429,7 @@ def _ref_line(ref: Ref) -> str:
     if ref.year:
         meta.append(str(ref.year))
     tail = ", ".join(meta) if meta else "出版信息未提供"
-    return f"- **[@%s]** %s. %s. %s. [来源](<%s>)" % (
+    return "- **[@%s]** %s. %s. %s. [来源](<%s>)" % (
         ref.key, author_text, title, tail, ref.url
     )
 

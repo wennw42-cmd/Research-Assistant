@@ -24,9 +24,6 @@ from pathlib import Path
 
 import pytest
 
-from app.citation_graph import build_result, demo_data, parse_citation_data
-from app.graph_survey import CITE_RE, SECTIONS, generate, verify
-from app.survey import _quote_in
 from app.agents.dedup import (
     DEFAULT_DUP_TH,
     DEFAULT_REL_TH,
@@ -40,12 +37,15 @@ from app.agents.dedup import (
 )
 from app.agents.tools.builtin import DedupArgs, canonical_id, semantic_dedup
 from app.agents.tools.registry import RunContext, registry
+from app.citation_graph import build_result, demo_data, parse_citation_data
+from app.graph_survey import CITE_RE, SECTIONS, generate, verify
 from app.parsing.ocr import html_table_to_markdown
 from app.parsing.pipeline import parse_pdf
 from app.rag.ingest import ingest_pdf
 from app.rag.memory import MemoryMonitor
 from app.rag.retrieval import TieredLoader
 from app.rag.store import ChunkIndex, JsonlStore, LRUCache
+from app.survey import _quote_in
 
 INGEST_TIME_LIMIT_S = float(os.getenv("RA_TEST_INGEST_SECONDS", "240"))
 INGEST_MEMORY_LIMIT_MB = float(os.getenv("RA_TEST_MEMORY_MB", "1024"))

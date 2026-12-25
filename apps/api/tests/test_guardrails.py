@@ -1,7 +1,6 @@
 """Prompt Injection 防护、工具权限与学术 Guardrails 回归测试。"""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -137,7 +136,7 @@ def test_supervisor_guardrail_blocks_and_clarify_refuses() -> None:
 
 
 def test_tool_loop_sanitizes_tool_result_before_next_llm_call(monkeypatch) -> None:
-    from app import guardrails, runtime
+    from app import runtime
     from app.agents import toolloop
     from app.providers import BaseLLM, ChatResponse
 

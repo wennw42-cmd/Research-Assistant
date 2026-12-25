@@ -5,7 +5,7 @@
 ## 开发环境
 
 1. Python 3.11+，建议在 `apps/api` 下创建虚拟环境；
-2. 安装依赖：`pip install -r apps/api/requirements.txt`；
+2. 安装开发依赖：`pip install -r apps/api/requirements-dev.txt`（含 Ruff）；
 3. 前端为原生 HTML/CSS/JS，无需构建；直接运行 `cd apps/api && python -m app.server`；
 4. 需要容器环境时运行 `docker compose up --build`。
 
@@ -13,6 +13,7 @@
 
 ```bash
 cd apps/api
+ruff check app tests ../../scripts
 python -m pytest -q
 python -m app.evaluate
 
@@ -25,6 +26,7 @@ node --check app/static/research.js
 ```bash
 cd apps/web/compare
 npm ci
+npm run lint
 npm run build
 ```
 

@@ -122,7 +122,7 @@ class QdrantVectorStore(VectorStore):
         self._cli = QdrantClient(url=url, api_key=api_key or None, **kw)
 
     def create_collection(self, dim: int, *, recreate: bool = False) -> None:
-        from qdrant_client import models               # noqa: PLC0415
+        from qdrant_client import models  # noqa: PLC0415
 
         exists = self._cli.collection_exists(self.collection)
         if exists and recreate:
@@ -145,14 +145,14 @@ class QdrantVectorStore(VectorStore):
                 pass
 
     def upsert(self, chunks: list[Chunk], vectors: list[list[float]]) -> None:
-        from qdrant_client import models               # noqa: PLC0415
+        from qdrant_client import models  # noqa: PLC0415
 
         self._cli.upsert(self.collection, points=[
             models.PointStruct(id=str(uuid.uuid5(NAMESPACE, c.id)), vector=v, payload=c.payload())
             for c, v in zip(chunks, vectors)])
 
     def search(self, vector: list[float], top_k: int = 50, flt: Filter | None = None) -> list[Hit]:
-        from qdrant_client import models               # noqa: PLC0415
+        from qdrant_client import models  # noqa: PLC0415
 
         qf = None
         if flt and not flt.is_empty():
@@ -196,8 +196,8 @@ class ChromaVectorStore(VectorStore):
                  path: str = "", **kw: Any) -> None:
         self.collection_name = collection
         try:
-            import chromadb                              # noqa: PLC0415
-            from chromadb.config import Settings          # noqa: PLC0415
+            import chromadb  # noqa: PLC0415
+            from chromadb.config import Settings  # noqa: PLC0415
         except ImportError as e:                         # pragma: no cover
             raise ImportError("使用 ChromaVectorStore 需要：pip install chromadb") from e
         if host:
@@ -268,7 +268,7 @@ class PgVectorStore(VectorStore):
         if not self.dsn:
             raise RuntimeError("pgvector 需要 dsn（或环境变量 PGVECTOR_DSN）")
         try:
-            import psycopg2                              # noqa: PLC0415
+            import psycopg2  # noqa: PLC0415
         except ImportError as e:                         # pragma: no cover
             raise ImportError("使用 PgVectorStore 需要：pip install psycopg2-binary") from e
         self._conn = psycopg2.connect(self.dsn, **kw)
@@ -285,7 +285,7 @@ class PgVectorStore(VectorStore):
                         "USING hnsw (embedding vector_cosine_ops)")
 
     def upsert(self, chunks: list[Chunk], vectors: list[list[float]]) -> None:
-        import json                                       # noqa: PLC0415
+        import json  # noqa: PLC0415
 
         with self._conn, self._conn.cursor() as cur:
             for c, v in zip(chunks, vectors):
@@ -297,7 +297,7 @@ class PgVectorStore(VectorStore):
                      json.dumps(c.payload(), ensure_ascii=False)))
 
     def search(self, vector: list[float], top_k: int = 50, flt: Filter | None = None) -> list[Hit]:
-        import json                                       # noqa: PLC0415
+        import json  # noqa: PLC0415
 
         where, params = (flt or Filter()).to_sql()
         lit = "[" + ",".join(f"{x:.6f}" for x in vector) + "]"

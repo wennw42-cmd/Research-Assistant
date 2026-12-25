@@ -346,10 +346,9 @@ REF_HEAD_TEXT = ("references", "bibliography", "参考文献", "参考书目")
 def _extract_references(blocks: list[Block], warnings: list[str]) -> list[Block]:
     """把参考文献段落切成条目块；只抽 ID / DOI / arXiv / URL 这些可正则验证的字段。"""
     head_idx = -1
-    head_level = 9
     for i, b in enumerate(blocks):
         if b.type in ("heading", "title") and (b.text or "").strip().lower().rstrip(":：") in REF_HEAD_TEXT:
-            head_idx, head_level = i, b.level or 9
+            head_idx = i
             break
     if head_idx < 0:
         return []

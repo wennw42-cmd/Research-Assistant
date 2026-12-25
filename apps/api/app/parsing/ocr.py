@@ -15,11 +15,6 @@ from html import unescape
 from pathlib import Path
 from typing import Any
 
-try:
-    import pymupdf as pm
-except ImportError:  # pragma: no cover
-    import fitz as pm  # type: ignore
-
 DEFAULT_DPI = 200
 _TEXT_THRESHOLD = 90  # 页面可见字符数低于此值且含图像 → 判定为扫描页
 
@@ -29,8 +24,8 @@ _CJK = r"一-鿿"
 def _compact_cjk(text: str) -> str:
     """Tesseract 中文会在字词间插空格；去掉汉字之间和标点前的空格，保留中英之间的。"""
     text = re.sub(rf"(?<=[{_CJK}])\s+(?=[{_CJK}])", "", text)
-    text = re.sub(rf"\s+(?=[，。；：、！？）】”’])", "", text)
-    return re.sub(rf"(?<=[（【“‘])\s+", "", text)
+    text = re.sub(r"\s+(?=[，。；：、！？）】”’])", "", text)
+    return re.sub(r"(?<=[（【“‘])\s+", "", text)
 
 
 TYPE_MAP = {

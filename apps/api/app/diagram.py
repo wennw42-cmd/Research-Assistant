@@ -456,7 +456,6 @@ def layout(d: Diagram) -> tuple[dict[str, tuple[float, float]], list[str]]:
     if has_cycle or seen < len(ids):
         issues.append("引用关系存在环，分层布局可能不理想；Graphviz/Mermaid 会自动处理")
 
-    by_id = {n.id: n for n in d.nodes}
     buckets: dict[int, list[Node]] = {}
     for n in d.nodes:
         buckets.setdefault(layers[n.id], []).append(n)

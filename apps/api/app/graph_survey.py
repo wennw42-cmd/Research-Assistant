@@ -564,7 +564,6 @@ def _challenges(mat: Materials) -> list[str]:
     nodes = mat.nodes
     m = len(mat.edges)
     years = _years(mat)
-    comms = _communities(mat)
 
     # 1) 跨社区整合
     cross = [e for e in mat.edges if comm.get(e["source"]) != comm.get(e["target"])]
@@ -683,7 +682,7 @@ def _reference_line(node: dict[str, Any]) -> str:
     suffix = "；".join(tail) if tail else "出版信息未提供"
     authors = authors.rstrip(".")
     title = title.rstrip(".")
-    return f"- **[@%s]** %s. %s. %s." % (node["id"], authors, title, suffix)
+    return "- **[@%s]** %s. %s. %s." % (node["id"], authors, title, suffix)
 
 
 def _ordered_cited(markdown: str) -> list[str]:
@@ -805,7 +804,7 @@ def generate(
 
     markdown_wo_refs = "\n".join(body).rstrip() + "\n\n"
     cited = _ordered_cited(markdown_wo_refs)
-    refs = [f"## 参考文献", ""]
+    refs = ["## 参考文献", ""]
     for key in cited:
         node = mat.by_id.get(key)
         if node:

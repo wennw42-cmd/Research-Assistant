@@ -14,7 +14,8 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from app import guardrails
-from app.agents.tools import bridge, corpus as corpus
+from app.agents.tools import bridge
+from app.agents.tools import corpus as corpus
 from app.agents.tools.registry import RunContext, Tool, fail, ok, registry
 from app.schemas import EvidenceCard
 from app.utils import short

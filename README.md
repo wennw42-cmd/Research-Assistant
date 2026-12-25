@@ -45,6 +45,18 @@ python -m app.server
 - `.github/workflows/uptime.yml` 可每 10 分钟检查 `PUBLIC_DEMO_URL/health`；
 - 完整上线步骤与环境变量见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)。
 
+## 官方 PDF 测试用例
+
+将赛事提供的 `pdf/` 目录放在仓库根目录（或子目录），服务启动后执行：
+
+```bash
+python scripts/import_official_pdfs.py \
+  --pdf-dir pdf \
+  --base-url http://127.0.0.1:8000
+```
+
+脚本会递归扫描 PDF、分批上传、跳过逐字节重复文件、轮询解析状态，并在解析失败时返回非零退出码。可先用 `--dry-run` 检查待导入清单。大体积 PDF 已通过 `.gitignore` 忽略，目录说明见 [`pdf/README.md`](pdf/README.md)。
+
 ## 核心能力
 
 | 模块 | 能力 |
@@ -55,7 +67,7 @@ python -m app.server
 | 文档解析 | 单/双栏 PDF、标题树、公式/表格/图片区块、扫描件 OCR、541 页长文档流式解析 |
 | 文献工作流 | 文献库、语义去重与 v1/v7 版本差异 + GitHub 复现性联合报告、KaTeX 公式排版双语阅读器、引用图谱、综述与 Future Work、推荐、写作与 CSV→Matplotlib/TikZ 图表 |
 | 模型能力 | 学术翻译、通用问答、图片理解、文生图、语音交互（浏览器 Web Speech API） |
-| 可复现性 | 81 项离线测试、Docker 镜像（内置 Tesseract 中英文语言包）、Render 部署蓝图、持久化卷与公网访问认证 |
+| 可复现性 | 81 项离线测试、Ruff + ESLint 静态检查、Docker 镜像（内置 Tesseract 中英文语言包）、Render 部署蓝图与持久化卷 |
 
 ## 赛题硬性用例
 
@@ -109,7 +121,8 @@ ARCHITECTURE.md 系统架构、关键决策与风险预案
 
 - 全量自动化测试：`cd apps/api && python -m pytest -q`（81 项）；
 - 量化性能报告：[`docs/EVALUATION.md`](docs/EVALUATION.md)，前端审计见 [`docs/FRONTEND_AUDIT.md`](docs/FRONTEND_AUDIT.md)；
-- GitHub Actions CI：`.github/workflows/ci.yml`，自动执行测试、评测、TypeScript 构建、Docker 构建与容器健康检查；公网可用性由 `.github/workflows/uptime.yml` 定时监测；
+- 代码质量：`cd apps/api && ruff check app tests ../../scripts`；`cd apps/web/compare && npm run lint && npm run build`；
+- GitHub Actions CI：`.github/workflows/ci.yml`，自动执行 Ruff、ESLint、测试、评测、TypeScript 构建、Docker 构建与容器健康检查；公网可用性由 `.github/workflows/uptime.yml` 定时监测；
 - Docker 实际验证：镜像可构建，容器启动后 `/health`、`/`、`/api/status` 均返回 200，容器内 81 项测试通过；
 - 可选 Qdrant：`docker compose --profile qdrant up --build`（配合 `VECTOR_STORE=qdrant`）；
 - 真实 Qdrant 联调：`python -m app.integration_check --qdrant-url http://127.0.0.1:6333`（真实写入/检索/重连持久化验证结果见 `docs/integration_report.json`）；

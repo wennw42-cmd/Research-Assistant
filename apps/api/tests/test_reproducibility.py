@@ -1,8 +1,6 @@
 """GitHub 复现性分析与 v1/v7 联合版本对比测试。"""
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 
 def _snapshot(*, verified: bool = True) -> dict:
     readme = (

@@ -153,8 +153,8 @@ def _docx_text(data: bytes) -> tuple[str, dict[str, Any], list[str]]:
 
 def _image_text(data: bytes) -> tuple[str, dict[str, Any], list[str]]:
     try:
-        from PIL import Image, ImageOps
         import pytesseract
+        from PIL import Image, ImageOps
     except Exception as exc:  # noqa: BLE001
         raise ValueError(f"图片 OCR 依赖不可用（pip install pillow pytesseract）：{exc}") from exc
 

@@ -27,10 +27,10 @@ from pathlib import Path
 from typing import Any, Mapping, Protocol, Sequence
 
 from app.translate import (
+    _PH_FIND_RE,
     PlaceholderError,
     PlaceholderIssue,
     TranslationError,
-    _PH_FIND_RE,
     _ph,
     _pid_from_match,
     _prepare_paragraph,

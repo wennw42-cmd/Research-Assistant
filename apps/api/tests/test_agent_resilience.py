@@ -121,7 +121,7 @@ def test_tool_loop_emits_running_and_done_progress(monkeypatch) -> None:
 def test_resilient_llm_fallback_circuit_and_budget() -> None:
     from app import runtime
     from app.providers import BaseLLM, ChatResponse
-    from app.providers.llm import ResilientLLM, _BREAKERS
+    from app.providers.llm import _BREAKERS, ResilientLLM
 
     class Bad(BaseLLM):
         model_name = f"bad-{uuid.uuid4().hex[:8]}"
@@ -195,6 +195,7 @@ def test_resilient_llm_fallback_circuit_and_budget() -> None:
 
 def test_run_stream_propagates_live_progress_through_queue(monkeypatch) -> None:
     from types import SimpleNamespace
+
     from app import runtime
     from app.agents import runner
     from app.memory import memory

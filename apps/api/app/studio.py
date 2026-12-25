@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from app import library
+from app import recommend as rec
 from app.chart import analyze as chart_analyze
 from app.citation_audit import guess_title
 from app.citation_graph import build_result
@@ -28,7 +29,6 @@ from app.diagram import generate as diagram_generate
 from app.future_work import analyze as future_analyze
 from app.graph_survey import generate as survey_generate
 from app.paper_draft import generate as draft_generate
-from app import recommend as rec
 
 log = logging.getLogger(__name__)
 APP_DIR = Path(__file__).resolve().parent.parent
@@ -60,7 +60,6 @@ def _tokens(text: str) -> set[str]:
 
 
 def _match_ref(ref_text: str, papers: list[dict[str, Any]]) -> str:
-    low = (ref_text or "").lower()
     base, _ver = library._arxiv_from(ref_text)
     for p in papers:
         if base and p.get("base_id") == base:

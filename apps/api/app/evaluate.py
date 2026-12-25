@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import platform
 import subprocess
@@ -59,7 +58,6 @@ def _benchmark_hybrid_rag() -> dict[str, Any]:
     from app.retrieval.stores import InMemoryVectorStore
 
     chunks = build_sample_chunks()
-    by_id = {c.id: c for c in chunks}
     ablation_queries = [
         ("LLM 微调用了多少张 A100，学习率和 batch size 是多少？", "llm:setup"),
         ("ViT 在 CIFAR-100 上的准确率是多少？", "vit:results"),
@@ -411,7 +409,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         "|---|---|---|",
     ]
 
-    row = lambda name, status, detail: lines.append(f"| {name} | `{status}` | {detail} |")
+    def row(name, status, detail):
+        lines.append(f"| {name} | `{status}` | {detail} |")
     r = m.get("dedup_v1_v7") or {}
     row("v1/v7 语义去重", r.get("status"), f"verdict={_fmt(r.get('verdict'))} · similarity={_fmt(r.get('similarity'))} · {_fmt(r.get('elapsed_ms'))} ms")
     r = m.get("ocr_scan") or {}

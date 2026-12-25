@@ -85,7 +85,7 @@ class OpenAIEmbedder(Embedder):
             raise RuntimeError("未配置 EMBEDDING_BASE_URL / EMBEDDING_API_KEY，无法使用远端 embedding")
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        import httpx                       # 延迟导入：离线环境下不必装
+        import httpx  # 延迟导入：离线环境下不必装
 
         out: list[list[float]] = []
         with httpx.Client(timeout=self.timeout) as cli:

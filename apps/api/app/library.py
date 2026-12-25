@@ -18,7 +18,6 @@ import logging
 import re
 import sqlite3
 import threading
-import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime
@@ -33,14 +32,13 @@ from app.config import get_settings
 from app.history import _connect, _write_conn
 from app.parsing.pipeline import parse_pdf
 from app.rag.chunker import StreamingPacker
-from app.rag.params import count_tokens
 from app.reader import build_reader
 from app.retrieval.embed import HashEmbedder, build_embedder
 from app.retrieval.pipeline import AcademicRetrievalPipeline, RetrievalConfig
 from app.retrieval.query import plan_query
 from app.retrieval.rerank import HeuristicReranker, build_reranker
 from app.retrieval.stores import InMemoryVectorStore, build_store
-from app.retrieval.types import Chunk, Filter
+from app.retrieval.types import Chunk
 from app.utils import short
 
 log = logging.getLogger(__name__)
@@ -1115,7 +1113,7 @@ def file_path(pid: str) -> Path:
 
 
 def asset_path(pid: str, name: str) -> Path:
-    row = _require(pid)
+    _require(pid)
     base = (library_dir() / pid / "assets").resolve()
     path = (base / Path(name).name).resolve()
     if not path.is_relative_to(base) or not path.is_file():

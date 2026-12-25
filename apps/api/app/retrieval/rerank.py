@@ -11,7 +11,6 @@
 """
 from __future__ import annotations
 
-import math
 import os
 import re
 from abc import ABC, abstractmethod
@@ -179,7 +178,7 @@ class CrossEncoderReranker(Reranker):
             raise RuntimeError("未配置 RERANK_BASE_URL / RERANK_API_KEY，无法调用 rerank 服务")
 
     def _call(self, query: str, documents: list[str]) -> list[float]:
-        import httpx                                   # noqa: PLC0415
+        import httpx  # noqa: PLC0415
 
         with httpx.Client(timeout=self.timeout) as cli:
             r = cli.post(f"{self.base_url}/rerank",

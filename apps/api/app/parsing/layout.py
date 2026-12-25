@@ -12,11 +12,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-try:  # PyMuPDF >= 1.24 推荐 import pymupdf；fitz 为兼容别名
-    import pymupdf as pm
-except ImportError:  # pragma: no cover
-    import fitz as pm  # type: ignore
-
 
 @dataclass
 class Line:

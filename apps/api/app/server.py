@@ -28,10 +28,16 @@ from pydantic import BaseModel, Field
 from app import library, reproducibility, studio
 from app.agents import get_task_state, reset, resume, run, run_stream
 from app.config import get_settings
+from app.general import (
+    GeneralError,
+    generate_image,
+    image_chat,
+    image_to_text,
+)
+from app.general import chat as general_chat
 from app.history import (
     HistoryError,
     append_chat_message,
-    db_path as history_db_path,
     get_chat_thread,
     get_translation,
     list_threads,
@@ -39,20 +45,14 @@ from app.history import (
     save_generated_image,
     save_translation,
 )
-from app.general import (
-    GeneralError,
-    chat as general_chat,
-    generate_image,
-    image_chat,
-    image_to_text,
-)
+from app.history import db_path as history_db_path
 from app.parsing.attachments import MAX_UPLOAD_BYTES, extract_attachment
 from app.parsing.ocr import _tessdata_dir, _tesseract_cmd
 from app.translate import (
     LLMTranslator,
-    render_markdown as render_zh_markdown,
     translate_paragraphs,
 )
+from app.translate import render_markdown as render_zh_markdown
 from app.utils import setup_logging
 from app.zh2en import LLMBackend, _safe_error, render_markdown, translate_document
 

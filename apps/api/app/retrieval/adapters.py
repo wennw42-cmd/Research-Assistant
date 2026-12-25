@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Iterable
 
-from app.retrieval.types import Chunk, FIELD_SECTION_TYPE
+from app.retrieval.types import FIELD_SECTION_TYPE, Chunk
 
 # 语料里的小节名 → 规范 section_type（过滤与重排先验都依赖这个字段）
 _SECTION_MAP: list[tuple[str, str]] = [
@@ -39,7 +39,7 @@ def normalize_section(section: str) -> str:
 def chunks_from_rag_index(index_dir: str | Path, *, levels: Iterable[str] = ("L1",),
                           limit: int | None = None) -> list[Chunk]:
     """从 `app/rag/cli.py --ingest` 的产物构建检索语料（保留标题路径与页码）。"""
-    from app.rag.store import ChunkIndex, JsonlStore          # 局部导入：避免强依赖
+    from app.rag.store import ChunkIndex, JsonlStore  # 局部导入：避免强依赖
 
     idx = ChunkIndex.load(Path(index_dir) / "index.json")
     levels = set(levels)

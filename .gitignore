@@ -25,3 +25,6 @@ apps/api/static/
 # 公网演示临时状态与隔离数据副本
 .public-demo/
 apps/api/data_public/
+# 官方测试 PDF（体积大，不提交；保留 pdf/README.md）
+pdf/*.pdf
+pdf/**/*.pdf

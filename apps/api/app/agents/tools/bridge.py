@@ -14,7 +14,7 @@ from typing import Any, Iterable, Mapping
 from app import config, library
 from app.agents.tools import corpus
 from app.schemas import EvidenceCard
-from app.utils import get_logger, short
+from app.utils import get_logger
 
 log = get_logger("ra.tools.bridge")
 

@@ -373,8 +373,8 @@ def classify_intent(
             if not calls:
                 continue
             return normalize_result(json.loads(calls[0].function.arguments or "{}"), user_input)
-        except Exception as e:  # noqa: BLE001 —— 降级而不是抛炸上游链路
-            last_error = f"{mode} 失败：{type(e).__name__}: {e}"
+        except Exception:  # noqa: BLE001 —— 降级而不是抛炸上游链路
+            continue
 
     # 模型链路全失败 → 本地规则，绝不让调用方拿到异常
     result = mock_classify(user_input)

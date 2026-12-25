@@ -12,6 +12,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 try:
     import pymupdf as pm
@@ -149,7 +150,6 @@ def _selftest() -> int:
     checks: list[tuple[str, bool, str]] = []
 
     res = parse_pdf(paper, assets_dir=tmp / "assets")
-    types = [b.type for b in res.blocks]
 
     checks.append(("双栏判定", res.layout == "double", f"layout={res.layout} detail={res.layout_detail['page_columns']}"))
     nums = []

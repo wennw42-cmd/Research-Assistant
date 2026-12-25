@@ -24,11 +24,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.retrieval.bm25 import BM25Index
-from app.retrieval.embed import Embedder, HashEmbedder, build_embedder
+from app.retrieval.embed import Embedder, build_embedder
 from app.retrieval.fusion import rrf, weighted_score
 from app.retrieval.query import QueryPlan, plan_query
 from app.retrieval.rerank import RerankContext, Reranker, build_reranker
-from app.retrieval.stores import InMemoryVectorStore, VectorStore, build_store
+from app.retrieval.stores import InMemoryVectorStore, VectorStore
 from app.retrieval.types import Chunk, Filter, FusedHit, Hit
 
 

@@ -22,7 +22,7 @@ except ImportError:  # pragma: no cover
 
 from app.rag.ingest import ingest_pdf
 from app.rag.memory import MemoryMonitor
-from app.rag.params import PARAM_RATIONALE, ChunkParams, count_tokens
+from app.rag.params import PARAM_RATIONALE, ChunkParams
 from app.rag.retrieval import TieredLoader
 from app.rag.store import ChunkIndex, LRUCache
 

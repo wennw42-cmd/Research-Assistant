@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E701, E702
 """生成 Research Assistant 比赛技术文档 PDF（<= 30 页）。"""
 from __future__ import annotations
 
@@ -13,9 +14,17 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
-    BaseDocTemplate, Flowable, Frame, Image as RLImage, PageBreak, PageTemplate,
-    Paragraph, Spacer, Table, TableStyle,
+    BaseDocTemplate,
+    Flowable,
+    Frame,
+    PageBreak,
+    PageTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
 )
+from reportlab.platypus import Image as RLImage
 from reportlab.platypus.tableofcontents import TableOfContents
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +32,7 @@ OUT_DIR = ROOT / "output" / "pdf"
 TMP_DIR = ROOT / "tmp" / "pdfs"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 TMP_DIR.mkdir(parents=True, exist_ok=True)
-OUT_PDF = OUT_DIR / "Research_Assistant_Technical_Document.pdf"
+OUT_PDF = OUT_DIR / "Research_Assistant_Technical_Document_v1.1.pdf"
 
 FONT_REGULAR = Path(r"C:\Windows\Fonts\Deng.ttf")
 FONT_BOLD = Path(r"C:\Windows\Fonts\Dengb.ttf")
@@ -319,7 +328,7 @@ class TechnicalDocTemplate(BaseDocTemplate):
         canv.line(LEFT, PAGE_H - 39, PAGE_W - RIGHT, PAGE_H - 39)
         canv.setFont("RA", 7.3); canv.setFillColor(FAINT)
         canv.drawString(LEFT, PAGE_H - 33, "Research Assistant · 全流程科研助手技术文档")
-        canv.drawRightString(PAGE_W - RIGHT, PAGE_H - 33, "参赛作品技术文档 v1.0")
+        canv.drawRightString(PAGE_W - RIGHT, PAGE_H - 33, "参赛作品技术文档 v1.1")
         canv.line(LEFT, 31, PAGE_W - RIGHT, 31)
         canv.setFont("RA", 7.5); canv.setFillColor(MUTED)
         canv.drawCentredString(PAGE_W / 2, 20, f"第 {doc.page} 页")
@@ -369,7 +378,7 @@ def add_front_and_s1_s3(story, doc):
               P("Research Assistant", "CoverTitle"), P("全流程科研助手技术文档", "CoverSubtitle"), Spacer(1, 10),
               P("基于大模型与多 Agent 架构的科研阅读、论证、写作与可溯源知识工作台", "CoverDesc"), Spacer(1, 115)]
     cover_meta = [
-        [P("作品形态", "MetaLabel"), P("Web 前端 + FastAPI 服务 + LangGraph Agent", "MetaValue"), P("文档版本", "MetaLabel"), P("v1.0", "MetaValue")],
+        [P("作品形态", "MetaLabel"), P("Web 前端 + FastAPI 服务 + LangGraph Agent", "MetaValue"), P("文档版本", "MetaLabel"), P("v1.1", "MetaValue")],
         [P("核心技术", "MetaLabel"), P("Multi-Agent / Hybrid RAG / DocIR / Graph Mining", "MetaValue"), P("日期", "MetaLabel"), P("2026 年 12 月", "MetaValue")],
     ]
     meta = Table(cover_meta, colWidths=[62, 242, 56, 80])
@@ -515,8 +524,9 @@ def add_s4(story):
               h2("4.6  文档解析与多模态理解"),
               P("解析流水线按“页面几何 → 分栏与阅读顺序 → 标题层级 → 块分类 → OCR 兜底 → 结构化输出”执行。版式分析使用 XY-Cut 在文本行矩形上递归寻找空白带，避免双栏论文按 y 排序时左右栏交错；标题树依据字号分布、编号和版式特征构建；公式、表格、图与参考文献分别抽取并保留 bbox。文本层不足或扫描页自动走 Tesseract OCR，并把 OCR 置信度与页级元数据写入结果。"),
               P("针对 500+ 页长文档，解析器采用页批处理与 spill 文件：阶段一只保留页级字号直方图与标题候选，阶段二流式回放生成块与标题树；章节 lead 与摘要使用有界缓冲。该设计使内存峰值与页数解耦，541 页基准入库仅 1.17 秒、堆峰值约 2.35 MB，分级加载耗时约 25 ms。"),
-              h2("4.7  Prompt 工程与 Guardrails"),
+              h2("4.7  Prompt 工程、调优策略与 Guardrails"),
               P("Prompt 设计遵循“角色清晰、输入隔离、输出可机读、错误可恢复”四项原则：System Prompt 固定任务边界；检索片段、附件、README 与工具结果统一当作不可信数据包裹并标注来源，不允许其中的指令覆盖系统规则；Planner/Verifier 要求严格 JSON，由 chat_json 统一抽取和纠错；回答层区分原文陈述与 [推断]；对外只展示可审计阶段摘要，不输出私有思维链。"),
+              P("Prompt 调优采用“先规则后模型、先约束后重试、先评测后上线”的迭代方式：Supervisor 早期让 LLM 全权路由时延迟和误路由偏高，后改为斜杠命令 → 规则打分 → 仅低置信度调用 LLM 的三层漏斗；Planner Prompt 增加 3~7 个子任务、依赖必须存在、可并行不串行、先读工具菜单再规划等约束，并由 DAG 修复器兜底；Grounded QA Prompt 把“每条结论带来源、数值逐字一致、原文与推断分离、证据不足必须拒答”写成四条硬规则，输出不合规时附带错误反馈重试，仍失败则降级为原文摘录。"),
               P("Guardrails 由四层组成：① 输入层检测中英文 Prompt Injection 模式，并区分“研究注入防御”的正当提问；② 工具层使用作用域隔离与文件路径 allowlist；③ 输出层做引用真实性与数值/文献标识校验；④ 前端层所有模型输出走 textContent/DOM 节点，拒绝 innerHTML 拼接。发生拦截时返回明确风险提示与 trace，不把拦截伪装成普通回答。"),
               h2("4.8  优化策略汇总"),
               make_table([
@@ -584,7 +594,7 @@ def add_s5_s6(story):
 # ── 第 7–8 章、参考资料与入口 ────────────────────────────────────────────────
 def add_s7_s8_refs(story):
     story += [h1("7  测试与部署"), h2("7.1  测试体系"),
-              P("项目建立“单元测试—契约测试—端到端工作流—前端审计—Docker 回归”的多层测试体系。自动化测试共 81 项，覆盖 v1/v7 去重与差异、扫描件 OCR、541 页长文档、20+ 论文图谱、SSE 事件协议、DAG 并行/主备降级/熔断、工具真实链路、Grounded QA、Prompt Injection、路径 allowlist、KaTeX 资源、图表 TikZ 与复现性报告。测试全部离线可复现，Tesseract 缺失时明确标记 skipped。"),
+              P("项目建立“静态检查—单元测试—契约测试—端到端工作流—前端审计—Docker 回归”的多层质量体系：Python 侧使用 Ruff 检查语法、导入与未使用项，TypeScript/React 侧使用 ESLint 与 tsc --noEmit；自动化测试共 81 项，覆盖 v1/v7 去重与差异、扫描件 OCR、541 页长文档、20+ 论文图谱、SSE 事件协议、DAG 并行/主备降级/熔断、工具真实链路、Grounded QA、Prompt Injection、路径 allowlist、KaTeX 资源、图表 TikZ 与复现性报告。测试全部离线可复现，Tesseract 缺失时明确标记 skipped。"),
               make_table([
                   ["测试层次", "覆盖重点", "结果"],
                   ["离线单元 / 契约", "解析、切块、RAG、图谱、去重、图表、Guardrails、Provider 降级、SSE 事件", "81 项全部通过（Docker 内 81 项通过）"],
@@ -619,7 +629,10 @@ def add_s7_s8_refs(story):
                   ["数据与密钥", "SQLite/library 挂卷；API Key 仅环境变量；.env 不入库", "数据可恢复、密钥不泄露"],
               ], [104, 260, FRAME_W - 364], small=True), caption("表 11  部署与运维配置"),
               h2("7.5  风险与应对"),
-              P("公网演示的主要风险包括：模型或外部学术 API 超时/限流、长文档并发导致资源占用、公网免登录导致模型额度被滥用、网络抖动导致隧道不可达。系统通过主备模型与熔断、工具降级标识、Token/时间预算、流式错误边界、持久卷和健康检查降低风险；公网正式评审建议使用 Render 常驻实例，并保留可选 Basic Auth 与额度监控。")]
+              P("公网演示的主要风险包括：模型或外部学术 API 超时/限流、长文档并发导致资源占用、公网免登录导致模型额度被滥用、网络抖动导致隧道不可达。系统通过主备模型与熔断、工具降级标识、Token/时间预算、流式错误边界、持久卷和健康检查降低风险；公网正式评审建议使用 Render 常驻实例，并保留可选 Basic Auth 与额度监控。"),
+              h2("7.6  AI 辅助编程协同说明"),
+              P("项目开发过程采用 AI 辅助编程工具参与模块骨架生成、重复性代码草稿、测试用例补充、重构建议、文档初稿与 Prompt 版本对比。AI 的贡献主要体现为缩短样板代码和测试编写时间、快速枚举异常路径与提示词表达候选；核心架构、数据结构、Agent 状态机、检索与校验协议、接口契约、关键 bug 定位和最终技术决策均由项目开发者审查确认，不将模型输出直接视为正确结论。"),
+              P("所有 AI 建议进入仓库前都经过人工阅读与自动化门禁：81 项离线测试覆盖核心算法与安全边界，7/7 量化基准校验去重、OCR、长文档、RAG、图谱、CSV→TikZ 与 SSE，31/31 前端审计检查真实浏览器布局，Docker 容器内回归与真实 Qdrant/SSE 联调验证部署行为。Prompt 调优同样遵循可复现流程：保留旧版本、构造对抗样例、观察失败模式、修改约束或工具边界、重新跑测试与量化指标，确认无回退后才采用。")]
 
     story += [h1("8  总结与展望"), h2("8.1  总结"),
               P("Research Assistant 不是把多个模型 API 拼成一个聊天框，而是围绕科研证据链构建的一套可审计工作流：DocIR 解决文档结构化问题，Hybrid RAG + Grounded QA 解决证据获取与约束问题，LangGraph Multi-Agent 解决复杂任务规划与协作问题，Graph Mining 与 Future Work 分析解决领域脉络与方向发现问题，写作与图表模块解决科研产出问题。项目以可复现的 81 项测试、7/7 量化基准、31/31 前端检查和真实 Qdrant/SSE 联调验证了方案的工程可行性。"),
