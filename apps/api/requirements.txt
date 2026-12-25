@@ -17,7 +17,7 @@ pytesseract>=0.3.13      # 轻量 OCR 兜底（需系统装 tesseract 可执行�
 pillow>=10.0             # pytesseract 路径需要
 
 # ── M2 RAG 入库与内存监控（app/rag）───────────────────────
-pymupdf>=1.24            # 同上，流式解析复用
+# PyMuPDF 已在 M1 声明，流式解析直接复用
 psutil>=5.9              # 进程 RSS 监控（不装也能跑，只是内存报告 RSS 列为空）
 # tiktoken>=0.7           # 可选：更精确的 token 估算（不装用内置估算器）
 
