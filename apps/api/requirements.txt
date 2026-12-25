@@ -24,6 +24,9 @@ psutil>=5.9              # 进程 RSS 监控（不装也能跑，只是内存报
 # ── M3 引用图挖掘（app/citation_graph，Louvain 需要 >=3.2）────
 networkx>=3.2
 
+# ── 持久向量库（Qdrant adapter，Docker Compose 可选服务）──────
+qdrant-client>=1.12
+
 # ── 学术图表（app/chart 生成 300 dpi figure.py；本体仅用标准库）──
 matplotlib>=3.5
 

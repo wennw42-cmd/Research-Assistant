@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app import guardrails, runtime
 from app.schemas import ALL_ROUTES
 from app.schemas.state import GraphState
 from app.utils import get_logger
@@ -73,6 +74,28 @@ def supervisor_node(state: GraphState) -> dict[str, Any]:
     query = (state.get("query") or "").strip()
     attached = bool((state.get("attachment_context") or "").strip())
     trace_entry = {"node": "supervisor", "query_len": len(query)}
+
+    # ── ⓪ 输入 Guardrail：系统提示/密钥提取与绕过请求 ──
+    guard = guardrails.check_user_input(query)
+    rt = runtime.current() or runtime.for_key(str(state.get("run_id") or state.get("thread_id") or ""))
+    if guard.get("blocked"):
+        if rt is not None:
+            rt.record_guardrail("user_input", guard.get("findings") or [], risk="high")
+        return {
+            "route": "clarify",
+            "complexity": "simple",
+            "confidence": 1.0,
+            "intent": "guardrail_block",
+            "route_reason": guard.get("reason") or "请求被安全护栏拦截",
+            "trace": [
+                {"node": "guardrail", "blocked": True, "risk": "high",
+                 "patterns": [f.get("pattern") for f in (guard.get("findings") or [])]},
+                trace_entry | {"hit": "guardrail", "route": "clarify"},
+            ],
+        }
+    if guard.get("findings") and rt is not None:
+        rt.record_guardrail("user_input", guard.get("findings") or [],
+                            risk=guard.get("risk") or "medium")
 
     # ── ① 显式指令 ──
     lowered = query.lower()
@@ -136,7 +159,7 @@ def supervisor_node(state: GraphState) -> dict[str, Any]:
     # ── ③ LLM 兜底分类 ──
     from app.providers.llm import get_llm
 
-    llm = get_llm()
+    llm = get_llm(runtime_key=str(state.get("run_id") or state.get("thread_id") or ""))
     prompt = (
         "你是科研助手的路由器。请判断用户意图属于哪一类，并说明 JSON 理由。\n"
         f"可选路由：{', '.join(ALL_ROUTES)}\n"

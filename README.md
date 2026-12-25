@@ -1,2 +1,117 @@
-# Research-Assistant
-科研小助手
+# 科研助手 Research Assistant
+
+![CI](https://github.com/wennw42-cmd/Research-Assistant/actions/workflows/ci.yml/badge.svg)
+
+[MIT License](LICENSE) · [贡献指南](CONTRIBUTING.md)
+
+面向科研阅读、论证与写作的全栈 AI Agent 工作台。后端使用 FastAPI + LangGraph，前端包含零构建科研工作台与 TypeScript 对比阅读器；默认 `mock` 模式可离线运行，配置任意 OpenAI 兼容接口即可切换真实模型。
+
+## 一键启动
+
+### Docker Compose（推荐给评审 / 部署环境）
+
+```bash
+docker compose up --build
+```
+
+打开 <http://localhost:8000/>，API 文档在 <http://localhost:8000/docs>，健康检查为 `/health`。
+
+默认使用离线 `mock` 模式。如需真实模型，可在仓库根目录创建 `.env`（参见 `apps/api/.env.example`），或执行：
+
+```bash
+docker compose --env-file apps/api/.env up --build
+```
+
+### 本地运行
+
+```bash
+cd apps/api
+python -m venv .venv
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# macOS / Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python -m app.server
+```
+
+打开 <http://localhost:8000/>。密钥只放入环境变量或本地 `apps/api/.env`，不要提交真实 key。
+
+## 公网部署
+
+仓库提供 [`render.yaml`](render.yaml)（Docker + 5 GB 持久磁盘 + `/health` 检查）：
+
+- 评审演示默认免登录，打开地址即可使用全部功能；
+- 如担心真实模型额度被滥用，可额外设置 `PUBLIC_DEMO_USER` / `PUBLIC_DEMO_PASSWORD`，两项非空时自动启用 Basic Auth；
+- Render 连接仓库后可按 Blueprint 创建稳定 HTTPS 地址，评审期间应使用常驻实例而非会自动休眠的免费套餐；
+- `.github/workflows/uptime.yml` 可每 10 分钟检查 `PUBLIC_DEMO_URL/health`；
+- 完整上线步骤与环境变量见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)。
+
+## 核心能力
+
+| 模块 | 能力 |
+|---|---|
+| Agent 工作流 | Supervisor 路由、任务 DAG 规划与同层真并行、六专业子 Agent、主备模型降级/重试/熔断、时间/Token 预算、真实 Function Calling、证据校验/反思、HITL |
+| 流式体验 | `/chat/stream` SSE 实时推送节点、并行子任务、工具调用、模型降级事件与答案分片，前端展示可审计执行轨迹 |
+| 抗幻觉 RAG | 持久向量库（memory/Qdrant/Chroma/pgvector）、Dense + BM25 → RRF → Rerank、检索诊断与消融、块级锚点/页码/bbox 溯源 |
+| 文档解析 | 单/双栏 PDF、标题树、公式/表格/图片区块、扫描件 OCR、541 页长文档流式解析 |
+| 文献工作流 | 文献库、语义去重与 v1/v7 版本差异 + GitHub 复现性联合报告、KaTeX 公式排版双语阅读器、引用图谱、综述与 Future Work、推荐、写作与 CSV→Matplotlib/TikZ 图表 |
+| 模型能力 | 学术翻译、通用问答、图片理解、文生图、语音交互（浏览器 Web Speech API） |
+| 可复现性 | 81 项离线测试、Docker 镜像（内置 Tesseract 中英文语言包）、Render 部署蓝图、持久化卷与公网访问认证 |
+
+## 赛题硬性用例
+
+```bash
+cd apps/api
+python -m pytest -q
+```
+
+测试覆盖：
+
+- `1706.03762v1` 与 `v7` 的版本去重、主版本选择、差异与合并建议；
+- 无文本层扫描 PDF 的 OCR、阅读顺序、表格转 Markdown、真实置信度；
+- 541 页长篇文档的流式解析、分层切块、分级加载、内存上限与 IO 控制；
+- 20+ 论文引用图谱与图驱动综述黄金集；
+- Agent 流式事件协议（phase → token → result）与 SSE 端点契约；
+- Agent 工具真实链路：库检索优先、真实原文校验、外部检索降级标识、图谱/翻译/引用导出与有据问答；
+- CSV 图表分析、Matplotlib 渲染与 TikZ/pgfplots 导出（8 类图型）；
+- KaTeX 0.19.1 离线公式块与行内公式渲染、非法公式回退和 LaTeX 一键复制；
+- DAG 同层并行（Barrier 并发验证）、主备模型降级、熔断、Token 预算与细粒度工具事件；
+- Prompt Injection 数据隔离、工具路径 allowlist、学术引用与数值 Guardrails；
+- GitHub 仓库核验、commit/release、训练/权重/数据信号评分，以及 v1/v7 复现性差异（Agent 工具与 API 均已接入）；
+- RAG 可解释诊断：向量库/Embedding/Rerank 实际后端、降级警告、改写、过滤、RRF 排名与消融指标。
+
+## 目录
+
+```text
+apps/api/       FastAPI 服务、LangGraph Agent、解析/RAG/图谱模块与内置工作台
+apps/web/       TypeScript 对比阅读器与独立前端资源
+ARCHITECTURE.md 系统架构、关键决策与风险预案
+```
+
+更完整的算法参数、接口清单与实测数据见 [`apps/api/README.md`](apps/api/README.md)。
+
+## 界面预览
+
+| 文献库 | 版本对比 + GitHub 复现性 | KaTeX 阅读器 |
+|---|---|---|
+| ![文献库](docs/screenshots/01-library.png) | ![版本与复现性](docs/screenshots/02-version-reproducibility.png) | ![阅读器](docs/screenshots/03-reader-katex.png) |
+
+| 引用图谱 | CSV → TikZ | Agent 流式轨迹 |
+|---|---|---|
+| ![引用图谱](docs/screenshots/04-citation-graph.png) | ![CSV TikZ](docs/screenshots/05-csv-tikz.png) | ![Agent 流式](docs/screenshots/06-agent-stream.png) |
+
+| 移动端文献库 | 移动端阅读器 | 移动端图谱 | 移动端图表 |
+|---|---|---|---|
+| ![移动端文献库](docs/screenshots/08-mobile-library.png) | ![移动端阅读器](docs/screenshots/09-mobile-reader.png) | ![移动端图谱](docs/screenshots/10-mobile-graph.png) | ![移动端图表](docs/screenshots/11-mobile-writing-chart.png) |
+
+桌面 7 张 + 移动端 4 张截图可用 `node scripts/capture_screenshots.mjs --base-url http://127.0.0.1:8011` 自动重建。
+
+## 验证与评测
+
+- 全量自动化测试：`cd apps/api && python -m pytest -q`（81 项）；
+- 量化性能报告：[`docs/EVALUATION.md`](docs/EVALUATION.md)，前端审计见 [`docs/FRONTEND_AUDIT.md`](docs/FRONTEND_AUDIT.md)；
+- GitHub Actions CI：`.github/workflows/ci.yml`，自动执行测试、评测、TypeScript 构建、Docker 构建与容器健康检查；公网可用性由 `.github/workflows/uptime.yml` 定时监测；
+- Docker 实际验证：镜像可构建，容器启动后 `/health`、`/`、`/api/status` 均返回 200，容器内 81 项测试通过；
+- 可选 Qdrant：`docker compose --profile qdrant up --build`（配合 `VECTOR_STORE=qdrant`）；
+- 真实 Qdrant 联调：`python -m app.integration_check --qdrant-url http://127.0.0.1:6333`（真实写入/检索/重连持久化验证结果见 `docs/integration_report.json`）；
+- 前端版面审计：`node scripts/audit_frontend.mjs --base-url http://127.0.0.1:8011`（9 页 × 3 视口 + 4 组动态流程）；
+- 答辩演示脚本：`python scripts/demo_walkthrough.py --base-url http://127.0.0.1:8011`。

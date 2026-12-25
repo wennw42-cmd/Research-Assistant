@@ -1,0 +1,18 @@
+{
+  "base_url": "http://127.0.0.1:8011",
+  "generated_at": "2026-12-24T14:04:31.505Z",
+  "screenshots": [
+    "D:\\app\\比赛文件\\Research assistants\\docs\\screenshots\\01-library.png",
+    "D:\\app\\比赛文件\\Research assistants\\docs\\screenshots\\02-version-reproducibility.png",
+    "D:\\app\\比赛文件\\Research assistants\\docs\\screenshots\\03-reader-katex.png",
+    "D:\\app\\比赛文件\\Research assistants\\docs\\screenshots\\04-citation-graph.png",
+    "D:\\app\\比赛文件\\Research assistants\\docs\\screenshots\\05-csv-tikz.png",
+    "D:\\app\\比赛文件\\Research assistants\\docs\\screenshots\\06-agent-stream.png",
+    "D:\\app\\比赛文件\\Research assistants\\docs\\screenshots\\07-system-status.png",
+    "D:\\app\\比赛文件\\Research assistants\\docs\\screenshots\\08-mobile-library.png",
+    "D:\\app\\比赛文件\\Research assistants\\docs\\screenshots\\09-mobile-reader.png",
+    "D:\\app\\比赛文件\\Research assistants\\docs\\screenshots\\10-mobile-graph.png",
+    "D:\\app\\比赛文件\\Research assistants\\docs\\screenshots\\11-mobile-writing-chart.png"
+  ],
+  "errors": []
+}

@@ -1,4 +1,4 @@
-"""Planner：把复合意图拆成可执行 DAG。
+r"""Planner：把复合意图拆成可执行 DAG。
 
 输入示例：「对比 Transformer 与 BERT 并生成综述」
 输出示例（依赖而非链）：
@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app import config
+from app import config, guardrails
 from app.agents.dag import KNOWN_AGENTS, to_dicts, validate_and_repair
 from app.agents.tools.builtin import AGENT_SCOPES
 from app.agents.tools.registry import registry
@@ -68,14 +68,17 @@ def planner_node(state: GraphState) -> dict[str, Any]:
     critique = (state.get("verify") or {}).get("issues") or []
     library_context = state.get("literature") or {}
     attached = (state.get("attachment_context") or "").strip()
-    attach_note = (
-        f"\n用户附件原文（前 6000 字，已解析，可直接用于规划）：\n{short(attached, 6000)}\n"
-        if attached else ""
-    )
+    attach_note = ""
+    if attached:
+        run_key = str(state.get("run_id") or state.get("thread_id") or "")
+        safe_attach = guardrails.wrap_untrusted(
+            attached[:6000], source="用户附件（规划阶段）", runtime_key=run_key,
+        )
+        attach_note = f"\n{safe_attach}\n"
 
     from app.providers.llm import get_llm
 
-    llm = get_llm()
+    llm = get_llm(runtime_key=str(state.get("run_id") or state.get("thread_id") or ""))
     replan_note = ""
     if critique:
         replan_note = (

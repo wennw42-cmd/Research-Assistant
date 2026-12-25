@@ -9,21 +9,24 @@
 """
 from __future__ import annotations
 
+import base64
+import hmac
 import json
 import logging
 import threading
 import time
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import library, studio
-from app.agents import get_task_state, reset, resume, run
+from app import library, reproducibility, studio
+from app.agents import get_task_state, reset, resume, run, run_stream
 from app.config import get_settings
 from app.history import (
     HistoryError,
@@ -58,8 +61,50 @@ log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
-app = FastAPI(title="Research Assistant Agent API", version="0.1.0")
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI):
+    # Startup work is defined below; global lookup happens when Uvicorn enters the context.
+    _startup_library()
+    yield
+
+
+app = FastAPI(title="Research Assistant Agent API", version="0.1.0", lifespan=_lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+def _basic_auth_ok(header: str, username: str, password: str) -> bool:
+    """校验 Basic Auth；用户名和密码均使用常量时间比较。"""
+    scheme, _, token = (header or "").partition(" ")
+    if scheme.lower() != "basic" or not token.strip():
+        return False
+    try:
+        decoded = base64.b64decode(token.strip(), validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return False
+    supplied_user, separator, supplied_password = decoded.partition(":")
+    if not separator:
+        return False
+    user_ok = hmac.compare_digest(supplied_user, username)
+    password_ok = hmac.compare_digest(supplied_password, password)
+    return user_ok and password_ok
+
+
+@app.middleware("http")
+async def _public_demo_auth(request: Request, call_next):
+    """仅在配置 PUBLIC_DEMO_USER / PUBLIC_DEMO_PASSWORD 时保护公网演示实例。"""
+    settings = get_settings()
+    username = (settings.PUBLIC_DEMO_USER or "").strip()
+    password = settings.PUBLIC_DEMO_PASSWORD or ""
+    if not username or not password or request.url.path == "/health":
+        return await call_next(request)
+    if _basic_auth_ok(request.headers.get("authorization", ""), username, password):
+        return await call_next(request)
+    return Response(
+        content="Research Assistant demo requires authentication.",
+        status_code=401,
+        headers={"WWW-Authenticate": 'Basic realm="Research Assistant Demo", charset="UTF-8"'},
+    )
 
 
 class ChatRequest(BaseModel):
@@ -203,6 +248,9 @@ def status() -> dict[str, Any]:
             "base_url": s.LLM_BASE_URL,
             "vision_model": s.VISION_MODEL,
             "image_model": s.IMAGE_MODEL,
+            "fallback_model": s.LLM_FALLBACK_MODEL,
+            "fallback_key_set": bool(s.LLM_FALLBACK_API_KEY),
+            "max_retries": s.LLM_MAX_RETRIES,
         },
         "ocr": {
             "lang": s.OCR_LANG,
@@ -210,7 +258,23 @@ def status() -> dict[str, Any]:
             "tessdata": tessdata,
             "languages": langs[:30],
         },
-        "agent": {"hitl": s.AGENT_HITL, "max_revision": s.AGENT_MAX_REVISION},
+        "retrieval": {
+            "vector_store": s.VECTOR_STORE,
+            "collection": s.VECTOR_COLLECTION,
+            "embedding_backend": s.EMBEDDING_BACKEND,
+            "embedding_model": s.EMBEDDING_MODEL,
+            "embedding_configured": bool(s.EMBEDDING_API_KEY or s.LLM_API_KEY),
+            "rerank_backend": s.RERANK_BACKEND,
+            "rerank_model": s.RERANK_MODEL,
+            "rerank_configured": bool((s.RERANK_BASE_URL or s.EMBEDDING_BASE_URL) and (s.EMBEDDING_API_KEY or s.LLM_API_KEY)),
+        },
+        "agent": {
+            "hitl": s.AGENT_HITL,
+            "max_revision": s.AGENT_MAX_REVISION,
+            "max_parallel": s.AGENT_MAX_PARALLEL,
+            "max_wall_seconds": s.AGENT_MAX_WALL_SECONDS,
+            "max_tokens": s.AGENT_MAX_TOKENS,
+        },
         "history": {"db": str(history_db_path())},
         "library": library.library_stats(),
     }
@@ -222,7 +286,6 @@ def _lib_error(exc: Exception, status: int = 400) -> HTTPException:
     return HTTPException(status, detail=str(exc))
 
 
-@app.on_event("startup")
 def _startup_library() -> None:
     try:
         library.resume_incomplete()
@@ -365,11 +428,24 @@ def paper_translate_selection(paper_id: str, req: SelectionTranslateRequest) -> 
 
 
 @app.get("/api/papers/{paper_id}/compare/{other_id}")
-def paper_compare(paper_id: str, other_id: str) -> dict[str, Any]:
+def paper_compare(paper_id: str, other_id: str,
+                  search_github: bool = Query(False)) -> dict[str, Any]:
     try:
-        return library.compare_versions(paper_id, other_id)
+        return library.compare_versions(paper_id, other_id, search_github=search_github)
     except library.LibraryError as exc:
         raise _lib_error(exc, 409) from None
+
+
+@app.get("/api/papers/{paper_id}/reproducibility")
+def paper_reproducibility(paper_id: str,
+                          search_github: bool = Query(False)) -> dict[str, Any]:
+    try:
+        return reproducibility.analyze_paper(paper_id, search_github=search_github)
+    except reproducibility.ReproError as exc:
+        raise _lib_error(exc, 404) from None
+    except Exception as exc:  # noqa: BLE001
+        log.error("reproducibility failed: %s", _safe_error(exc))
+        raise HTTPException(500, detail=f"复现性分析失败：{_safe_error(exc)}") from None
 
 
 @app.get("/api/papers/{paper_id}/markdown")
@@ -501,7 +577,8 @@ def write_diagram(req: DiagramRequest) -> dict[str, Any]:
 
 @app.post("/api/write/chart")
 def write_chart(
-    file: UploadFile = File(...), title: str = Form(""), figure_no: int = Form(1)
+    file: UploadFile = File(...), title: str = Form(""), figure_no: int = Form(1),
+    format: str = Form("both"),
 ) -> dict[str, Any]:
     data = file.file.read(2 * 1024 * 1024 + 1)
     if len(data) > 2 * 1024 * 1024:
@@ -511,7 +588,7 @@ def write_chart(
     except UnicodeDecodeError:
         text = data.decode("gb18030", errors="replace")
     try:
-        return studio.chart(text, title=title, figure_no=figure_no)
+        return studio.chart(text, title=title, figure_no=figure_no, fmt=format)
     except studio.StudioError as exc:
         raise _lib_error(exc) from None
 
@@ -644,6 +721,39 @@ def chat(req: ChatRequest) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         log.error("chat failed: %s", _safe_error(exc))
         raise HTTPException(500, detail=f"Agent 执行失败：{_safe_error(exc)}") from None
+
+
+def _sse_event(event: str, data: dict[str, Any]) -> str:
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return f"event: {event}\ndata: {payload}\n\n"
+
+
+@app.post("/chat/stream")
+def chat_stream(req: ChatRequest) -> StreamingResponse:
+    """Agent 流式对话：阶段进度 SSE + 答案分片 + 最终结构化结果。"""
+    def events():
+        try:
+            for event, data in run_stream(
+                req.query, thread_id=req.thread_id, user_id=req.user_id,
+                attachment=req.attachment,
+            ):
+                yield _sse_event(event, data)
+                # 人工演示时让小片段有可见的渐进节奏；不改变真实结果。
+                if event == "token":
+                    time.sleep(0.008)
+        except Exception as exc:  # noqa: BLE001
+            log.error("chat stream failed: %s", _safe_error(exc))
+            yield _sse_event("error", {"message": f"Agent 流式执行失败：{_safe_error(exc)}"})
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.get("/task/{thread_id}")

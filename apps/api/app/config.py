@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     LLM_TEMPERATURE: float = 0.2
     LLM_MAX_TOKENS: int = 4096
     LLM_TIMEOUT: int = 60
+    LLM_MAX_RETRIES: int = 1
+    # 可选备用模型：主模型连续失败或熔断后自动切换
+    LLM_FALLBACK_API_KEY: str = ""
+    LLM_FALLBACK_BASE_URL: str = ""
+    LLM_FALLBACK_MODEL: str = ""
 
     # ── 多模态（阿里云百炼）──
     VISION_MODEL: str = "qwen3-vl-plus"
@@ -40,12 +45,25 @@ class Settings(BaseSettings):
     EMBEDDING_API_KEY: str = ""
     RERANK_MODEL: str = "bge-reranker-v2-m3"
     RERANK_BASE_URL: str = ""
+    # 检索后端：memory | qdrant | chroma | pgvector；auto 表示按是否配置远端 Key 选择
+    VECTOR_STORE: str = "memory"
+    VECTOR_COLLECTION: str = "research_assistant_chunks"
+    QDRANT_URL: str = "http://localhost:6333"
+    QDRANT_API_KEY: str = ""
+    CHROMA_PATH: str = "data/chroma"
+    PGVECTOR_DSN: str = ""
+    EMBEDDING_BACKEND: str = "auto"    # auto | hash | openai
+    RERANK_BACKEND: str = "auto"       # auto | heuristic | cross-encoder
 
     # ── Agent 运行时 ──
     AGENT_MAX_REVISION: int = 2        # 反思重做上限，防止无限循环
     AGENT_MAX_TOOL_STEPS: int = 4      # 单轮 ReAct 最多工具调用步数
     AGENT_HITL: bool = False           # 是否在 executor 前中断等待人工确认
     RETRIEVAL_TOP_K: int = 6
+    AGENT_MAX_PARALLEL: int = 4       # 同一 DAG 层最多并行执行的子任务数
+    AGENT_MAX_WALL_SECONDS: int = 120 # 单轮总时限；0=不限
+    AGENT_MAX_TOKENS: int = 120000    # 单轮 Token 预算；0=不限
+    TOOL_FILE_ROOTS: str = ""          # 工具可读文件根目录（os.pathsep 分隔；空=当前目录+文献库）
 
     # ── 存储 ──
     SQLITE_PATH: str = "data/research_assistant.db"   # 翻译历史；相对路径按 apps/api 解析
@@ -62,6 +80,10 @@ class Settings(BaseSettings):
     CROSSREF_MAILTO: str = ""
     SEMANTIC_SCHOLAR_KEY: str = ""
     GITHUB_TOKEN: str = ""            # 可选：提高 GitHub 检索配额，绝不落盘/打印
+
+    # ── 公网演示访问保护（两项都非空时启用 Basic Auth；本地默认关闭）──
+    PUBLIC_DEMO_USER: str = ""
+    PUBLIC_DEMO_PASSWORD: str = ""
 
     # ── 可观测 ──
     LANGFUSE_PUBLIC_KEY: str = ""

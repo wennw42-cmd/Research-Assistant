@@ -102,6 +102,60 @@
     return data;
   }
 
+  async function streamApi(path, body, onEvent) {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'text/event-stream',
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const raw = await res.text();
+      let detail = raw;
+      try {
+        const parsed = JSON.parse(raw);
+        detail = typeof parsed.detail === 'string' ? parsed.detail : raw;
+      } catch { /* 保留原始错误文本 */ }
+      throw new Error(detail || `HTTP ${res.status}`);
+    }
+    if (!res.body || !window.TextDecoder) {
+      throw new Error('当前浏览器不支持流式读取');
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    const dispatch = (frame) => {
+      let event = 'message';
+      const dataLines = [];
+      for (const line of frame.split(/\r?\n/)) {
+        if (!line || line.startsWith(':')) continue;
+        const split = line.indexOf(':');
+        const field = split < 0 ? line : line.slice(0, split);
+        const value = split < 0 ? '' : line.slice(split + 1).replace(/^ /, '');
+        if (field === 'event') event = value;
+        else if (field === 'data') dataLines.push(value);
+      }
+      if (!dataLines.length) return;
+      let data = dataLines.join('\n');
+      try { data = JSON.parse(data); } catch { /* 允许纯文本片段 */ }
+      onEvent(event, data);
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop() || '';
+      for (const frame of frames) dispatch(frame);
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) dispatch(buffer);
+  }
+
   function el(tag, props = {}, ...children) {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(props)) {
@@ -118,6 +172,166 @@
       node.append(child instanceof Node ? child : document.createTextNode(String(child)));
     }
     return node;
+  }
+
+  const MATH_BS = String.fromCharCode(92);
+  const MATH_DELIMS = [
+    { open: '$$', close: '$$', display: true },
+    { open: MATH_BS + '[', close: MATH_BS + ']', display: true },
+    { open: MATH_BS + '(', close: MATH_BS + ')', display: false },
+    { open: '$', close: '$', display: false },
+  ];
+
+  function looksLikeInlineMath(inner) {
+    const s = String(inner || '').trim();
+    if (!s || s.length > 800) return false;
+    const numeric = [...s].every((ch) => (ch >= '0' && ch <= '9') || ch === '.' || ch === ',');
+    if (numeric) return true;
+    const signal = '=+-*/^_<>()[]{}|' + MATH_BS;
+    const hasSignal = Array.from(s).some((ch) => signal.includes(ch));
+    if (!/[A-Za-z0-9]/.test(s) && !hasSignal) return false;
+    const hasWhitespace = s.includes(' ') || s.includes(String.fromCharCode(9)) || s.includes(String.fromCharCode(10));
+    if (hasWhitespace && !hasSignal && !s.includes(MATH_BS)) return false;
+    return /[A-Za-z0-9]/.test(s) || hasSignal;
+  }
+
+  function nextMathToken(text, from) {
+    let best = null;
+    for (const delim of MATH_DELIMS) {
+      let pos = from;
+      while (pos < text.length) {
+        const start = text.indexOf(delim.open, pos);
+        if (start < 0) break;
+        if (delim.open === '$') {
+          if (text[start - 1] === '$' || text[start + 1] === '$') { pos = start + 1; continue; }
+          const end = text.indexOf('$', start + 1);
+          if (end < 0) break;
+          if (text[end + 1] === '$') { pos = end + 1; continue; }
+          const inner = text.slice(start + 1, end);
+          const badEdge = inner.startsWith(' ') || inner.endsWith(' ') || inner.includes(String.fromCharCode(10));
+          if (!inner || badEdge || !looksLikeInlineMath(inner)) { pos = start + 1; continue; }
+          if (!best || start < best.start) best = { start, end: end + 1, tex: inner, display: false };
+          break;
+        }
+        const end = text.indexOf(delim.close, start + delim.open.length);
+        if (end < 0) break;
+        if (!best || start < best.start) {
+          best = {
+            start,
+            end: end + delim.close.length,
+            tex: text.slice(start + delim.open.length, end),
+            display: delim.display,
+          };
+        }
+        break;
+      }
+    }
+    return best;
+  }
+
+  function renderMathNode(tex, displayMode = false) {
+    const node = document.createElement(displayMode ? 'div' : 'span');
+    node.className = displayMode ? 'math-block' : 'math-inline';
+    node.dataset.tex = String(tex || '');
+    const source = String(tex || '').trim();
+    if (window.katex && typeof window.katex.render === 'function' && source) {
+      try {
+        window.katex.render(source, node, {
+          displayMode: Boolean(displayMode),
+          throwOnError: true,
+          strict: 'ignore',
+          trust: false,
+          output: 'htmlAndMathml',
+        });
+        node.dataset.rendered = 'true';
+        return node;
+      } catch (error) {
+        node.dataset.mathError = String((error && error.message) || 'render failed').slice(0, 160);
+      }
+    }
+    node.dataset.rendered = 'false';
+    node.classList.add('math-fallback');
+    node.textContent = displayMode ? `$$${source}$$` : `$${source}$`;
+    return node;
+  }
+
+  function appendRichPlain(fragment, text, bold) {
+    if (!text) return;
+    if (!bold) {
+      fragment.append(document.createTextNode(text));
+      return;
+    }
+    const re = /\*\*([^*]+)\*\*/g;
+    let last = 0;
+    for (let match = re.exec(text); match; match = re.exec(text)) {
+      if (match.index > last) fragment.append(document.createTextNode(text.slice(last, match.index)));
+      const strong = document.createElement('strong');
+      strong.textContent = match[1];
+      fragment.append(strong);
+      last = match.index + match[0].length;
+    }
+    if (last < text.length) fragment.append(document.createTextNode(text.slice(last)));
+  }
+
+  function renderMathText(text, options = {}) {
+    const source = String(text ?? '');
+    const fragment = document.createDocumentFragment();
+    let cursor = 0;
+    while (cursor < source.length) {
+      const token = nextMathToken(source, cursor);
+      if (!token) {
+        appendRichPlain(fragment, source.slice(cursor), Boolean(options.bold));
+        break;
+      }
+      if (token.start > cursor) appendRichPlain(fragment, source.slice(cursor, token.start), Boolean(options.bold));
+      fragment.append(renderMathNode(token.tex, token.display));
+      cursor = token.end;
+    }
+    return fragment;
+  }
+
+  function renderMathBlock(tex) {
+    return renderMathNode(tex, true);
+  }
+
+  // Agent 回答中的 [[ev:doc#block]] 转为可点击的原文锚点，避免把内部协议直接暴露给读者。
+  function renderAgentAnswer(text, evidence = []) {
+    const source = String(text ?? '');
+    const byKey = new Map();
+    for (const item of evidence) {
+      const doc = item.doc_id || item.paper_id || item.id || '';
+      const block = item.block_id || '';
+      if (doc && block) byKey.set(`${doc}#${block}`, item);
+    }
+    const fragment = document.createDocumentFragment();
+    const anchorRe = /\[\[ev:([^\]#]+)#([^\]]+)\]\]/g;
+    let last = 0;
+    for (let match = anchorRe.exec(source); match; match = anchorRe.exec(source)) {
+      if (match.index > last) {
+        fragment.append(renderMathText(source.slice(last, match.index), { bold: true }));
+      }
+      const key = `${match[1]}#${match[2]}`;
+      const item = byKey.get(key) || {};
+      const page = item.page || '?';
+      const title = item.meta?.title || item.title || item.doc_id || match[1];
+      fragment.append(el('button', {
+        type: 'button',
+        class: 'cite inline-citation',
+        text: page === '?' ? '[原文]' : `[原文 p.${page}]`,
+        title: `定位至《${title}》第 ${page} 页`,
+        'aria-label': `定位原文：${title}，第 ${page} 页`,
+        onclick: () => {
+          const opener = window.RA && window.RA.openReader;
+          if (typeof opener === 'function') opener(match[1], item.page, match[2]);
+          else toast('阅读器尚未就绪，请稍后重试', true);
+        },
+      }));
+      last = match.index + match[0].length;
+    }
+    if (last < source.length) {
+      fragment.append(renderMathText(source.slice(last), { bold: true }));
+    }
+    return fragment;
   }
 
   function fmtValue(value) {
@@ -147,11 +361,24 @@
   /* ── 视图切换 ───────────────────────────────────── */
   function setView(name) {
     if (!VIEW_META[name]) name = 'translate';
+    let activeButton = null;
     $$('.nav-item').forEach((b) => {
       const active = b.dataset.view === name;
       b.classList.toggle('active', active);
       b.setAttribute('aria-current', active ? 'page' : 'false');
+      if (active) activeButton = b;
     });
+    const nav = activeButton && activeButton.closest('.nav');
+    if (nav && nav.scrollWidth > nav.clientWidth + 1) {
+      const navRect = nav.getBoundingClientRect();
+      const buttonRect = activeButton.getBoundingClientRect();
+      const target = nav.scrollLeft + buttonRect.left - navRect.left
+        - (navRect.width - buttonRect.width) / 2;
+      nav.scrollTo({
+        left: Math.max(0, target),
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      });
+    }
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
     $('#viewTitle').textContent = VIEW_META[name][0];
     $('#viewSubtitle').textContent = VIEW_META[name][1];
@@ -168,6 +395,9 @@
   // 供 research.js 复用同一套请求/DOM 工具与视图切换
   window.RA = {
     api, el, toast, download, setView,
+    renderMath: (text) => renderMathText(text),
+    renderRichText: (text) => renderMathText(text, { bold: true }),
+    renderMathBlock,
     view: () => (location.hash.replace('#', '') || 'translate'),
     onView: (name, fn) => { viewHooks[name] = fn; },
   };
@@ -196,11 +426,33 @@
     badge.title = info.key_set ? 'API Key 已配置（不显示内容）' : '未检测到 API Key';
 
     $('#stModel').textContent = info.name || '—';
-    $('#stProvider').textContent = `${info.provider || '—'}${info.key_set ? ' · key 已配置' : ' · key 缺失'}`;
+    const fallback = info.fallback_model && info.fallback_key_set ? ` · 备用 ${info.fallback_model}` : '';
+    $('#stProvider').textContent = `${info.provider || '—'}${info.key_set ? ' · key 已配置' : ' · key 缺失'}${fallback}`;
     $('#stMock').textContent = mock ? 'Mock 降级' : '真实模型';
     $('#stModeHint').textContent = mock
       ? '不调用外部模型，不伪造译文'
-      : 'OpenAI 兼容接口';
+      : `OpenAI 兼容接口 · 重试 ${info.max_retries ?? 0} 次`;
+  }
+
+  function renderAgentRuntime(info) {
+    const node = $('#stAgentRuntime');
+    if (!node) return;
+    if (!info) { node.textContent = '—'; return; }
+    const hitl = info.hitl ? 'HITL 开' : 'HITL 关';
+    node.textContent = `DAG 并行 ${info.max_parallel ?? 1} · 单轮 ${info.max_wall_seconds ?? 0}s / ${info.max_tokens ?? 0} tokens · ${hitl}`;
+  }
+
+  function renderRetrieval(info) {
+    const node = $('#stRetrieval');
+    if (!node) return;
+    if (!info) { node.textContent = '—'; return; }
+    const embedding = info.embedding_configured
+      ? `${info.embedding_model || 'Embedding'}`
+      : `${info.embedding_backend || 'auto'} / 可能降级 local-hash`;
+    const rerank = info.rerank_configured
+      ? `${info.rerank_model || 'Rerank'}`
+      : `${info.rerank_backend || 'auto'} / 可能降级 heuristic`;
+    node.textContent = `向量库 ${info.vector_store || 'memory'} · Embedding ${embedding} · Rerank ${rerank}`;
   }
 
   function renderOcr(ocr) {
@@ -237,6 +489,8 @@
       setHealth(health.status === 'ok', health.service || '/health');
       renderModel(status.model);
       renderOcr(status.ocr);
+      renderAgentRuntime(status.agent);
+      renderRetrieval(status.retrieval);
       renderWarning(status.model);
     } catch (err) {
       setHealth(false, err.message || '无法连接后端');
@@ -482,7 +736,7 @@
 
   function generalFinish(message, answer, model) {
     message.bubble.style.color = '';
-    message.bubble.textContent = answer;
+    message.bubble.replaceChildren(renderMathText(answer));
     if (model) message.meta.append(chip(String(model), 'muted'));
     message.meta.append(el('button', {
       type: 'button', class: 'ghost small speak-btn', text: '朗读',
@@ -1028,6 +1282,56 @@
     }
   }
 
+  function createAgentTimeline(message) {
+    const count = el('span', { class: 'agent-trace-count', text: '0 步' });
+    const list = el('ol', { class: 'agent-steps' });
+    const panel = el('section', { class: 'agent-trace', 'aria-label': 'Agent 执行过程' },
+      el('div', { class: 'agent-trace-head' },
+        el('span', { class: 'agent-trace-pulse', 'aria-hidden': 'true' }),
+        el('strong', { text: 'Agent 执行过程' }),
+        count),
+      list);
+    message.wrap.insertBefore(panel, message.bubble);
+    let steps = 0;
+    const started = performance.now();
+    const rowsById = new Map();
+    const safeStatus = (value) => (['running', 'done', 'failed'].includes(value) ? value : 'done');
+    return {
+      add(phase) {
+        const at = phase.at_ms != null ? Number(phase.at_ms) : Math.round(performance.now() - started);
+        const summary = String(phase.summary || '节点执行完成');
+        const label = String(phase.label || phase.node || '执行步骤');
+        const status = safeStatus(phase.status);
+        const id = phase.id ? String(phase.id) : '';
+        let row = id ? rowsById.get(id) : null;
+        if (row) {
+          row.className = `agent-step ${status}`;
+          row.querySelector('strong').textContent = label;
+          row.querySelector('.agent-step-copy span').textContent = summary;
+          row.querySelector('em').textContent = `${at} ms`;
+          panel.scrollIntoView({ block: 'nearest' });
+          return;
+        }
+        row = el('li', { class: `agent-step ${status}` },
+          el('span', { class: 'agent-step-dot', 'aria-hidden': 'true' }),
+          el('div', { class: 'agent-step-copy' },
+            el('strong', { text: label }),
+            el('span', { text: summary }),
+            el('em', { text: `${at} ms` })));
+        list.append(row);
+        if (id) rowsById.set(id, row);
+        steps += 1;
+        count.textContent = `${steps} 步`;
+        panel.scrollIntoView({ block: 'nearest' });
+      },
+      finish(ok) {
+        panel.classList.toggle('failed', !ok);
+        const pulse = panel.querySelector('.agent-trace-pulse');
+        if (pulse) pulse.classList.add(ok ? 'complete' : 'error');
+      },
+    };
+  }
+
   function appendMessage(role, text) {
     const log = $('#chatLog');
     log.querySelector('.chat-empty')?.remove();
@@ -1066,7 +1370,7 @@
       return;
     }
     const answer = result.answer || '（本轮没有生成文本回答，展开下方详情查看任务结果。）';
-    bubble.textContent = answer;
+    bubble.replaceChildren(renderAgentAnswer(answer, result.evidence || []));
     if (result.route) meta.append(chip(String(result.route)));
     if (result.intent) meta.append(chip(String(result.intent), 'muted'));
     if (result.complexity) meta.append(chip(`复杂度 ${fmtValue(result.complexity)}`, 'muted'));
@@ -1076,12 +1380,32 @@
     }
     if (result.latency_ms != null) meta.append(chip(`${result.latency_ms} ms`, 'muted'));
     if (result.model) meta.append(chip(String(result.model), 'muted'));
+    if (result.usage && result.usage.total_tokens) {
+      meta.append(chip(`Tokens ${fmtValue(result.usage.total_tokens)}`, 'muted'));
+    }
+    if (result.budget && result.budget.within_budget === false) {
+      meta.append(chip('预算已截断', 'warn'));
+    }
+    if ((result.degraded || []).length) {
+      meta.append(chip(`降级 ${result.degraded.length}`, 'warn'));
+    }
+    if ((result.guardrails || []).length) {
+      meta.append(chip(`安全护栏 ${result.guardrails.length}`, 'warn'));
+    }
 
     addDetails(meta, `计划 (${(result.plan || []).length})`, result.plan);
     addDetails(meta, '任务结果', result.task_results);
     addDetails(meta, '校验', result.verify);
     addDetails(meta, `证据 (${(result.evidence || []).length})`, result.evidence);
     addDetails(meta, `轨迹 (${(result.trace || []).length})`, result.trace);
+    if (result.usage || result.budget || (result.degraded || []).length) {
+      addDetails(meta, '用量、预算与降级', {
+        usage: result.usage || {},
+        budget: result.budget || {},
+        degraded: result.degraded || [],
+      });
+    }
+    addDetails(meta, `安全护栏 (${(result.guardrails || []).length})`, result.guardrails);
   }
 
   function addHitl(message, graphThread) {
@@ -1142,23 +1466,53 @@
     input.value = '';
     const userMessage = appendMessage('user', query);
     if (hasAttachment) userMessage.meta.append(chip(`附件 ${state.attachment.filename}`, 'muted'));
-    const pending = appendMessage('assistant', '正在规划与检索…');
+    const pending = appendMessage('assistant', '正在启动 Agent 工作流…');
     pending.bubble.style.color = '#8e867a';
+    const timeline = createAgentTimeline(pending);
+    let finalResult = null;
+    let streamedAnswer = '';
+    let gotToken = false;
 
     try {
-      const result = await api('/chat', {
-        method: 'POST',
-        body: JSON.stringify({
-          query,
-          thread_id: state.threadId,
-          user_id: 'web',
-          attachment: attachmentText,
-        }),
+      await streamApi('/chat/stream', {
+        query,
+        thread_id: state.threadId,
+        user_id: 'web',
+        attachment: attachmentText,
+      }, (kind, data) => {
+        if (kind === 'phase') {
+          timeline.add(data);
+          pending.bubble.textContent = `正在${data.label || '执行任务'}…`;
+          $('#chatLog').scrollTop = $('#chatLog').scrollHeight;
+          return;
+        }
+        if (kind === 'token') {
+          if (!gotToken) {
+            gotToken = true;
+            pending.bubble.style.color = '';
+            pending.bubble.textContent = '';
+          }
+          streamedAnswer += String(data.text || '');
+          pending.bubble.textContent = streamedAnswer;
+          $('#chatLog').scrollTop = $('#chatLog').scrollHeight;
+          return;
+        }
+        if (kind === 'result') {
+          finalResult = data;
+          return;
+        }
+        if (kind === 'error') {
+          throw new Error(data.message || 'Agent 流式执行失败');
+        }
       });
-      if (result.status === 'error') throw new Error(result.error || 'Agent 执行失败');
+
+      if (!finalResult) throw new Error('流式响应未返回最终结果');
+      if (finalResult.status === 'error') throw new Error(finalResult.error || 'Agent 执行失败');
       pending.bubble.style.color = '';
-      renderAgentResult(result, pending);
+      timeline.finish(finalResult.status !== 'awaiting_human');
+      renderAgentResult(finalResult, pending);
     } catch (err) {
+      timeline.finish(false);
       pending.bubble.style.color = '';
       pending.bubble.textContent = '请求失败：' + err.message;
       pending.bubble.classList.add('error');

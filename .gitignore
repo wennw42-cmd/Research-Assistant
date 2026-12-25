@@ -18,3 +18,10 @@ __pycache__/
 .pytest_cache/
 node_modules/
 dist/
+# 运行时图表与旧版误写目录
+apps/api/app/static/generated/charts/
+apps/api/static/
+
+# 公网演示临时状态与隔离数据副本
+.public-demo/
+apps/api/data_public/

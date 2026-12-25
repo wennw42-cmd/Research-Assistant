@@ -5,14 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Research Assistant · 科研助手工作台</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f6b5c'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Georgia,serif' font-size='15' fill='white'%3ERA%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/static/styles.css?v=3">
-  <link rel="stylesheet" href="/static/research.css?v=3">
+  <link rel="stylesheet" href="/static/vendor/katex/katex.min.css?v=0.19.1">
+  <link rel="stylesheet" href="/static/styles.css?v=10">
+  <link rel="stylesheet" href="/static/research.css?v=8">
 </head>
 <body>
   <div class="app">
     <aside class="sidebar">
       <div class="brand">
-        <span class="brand-mark">RA</span>
+        <span class="brand-mark" aria-hidden="true">RA</span>
         <div>
           <strong>Research Assistant</strong>
           <small>科研助手工作台</small>
@@ -21,39 +22,39 @@
 
       <nav class="nav" aria-label="主导航">
         <button type="button" class="nav-item" data-view="library">
-          <span class="nav-icon">库</span>
+          <span class="nav-icon" aria-hidden="true">库</span>
           <span>文献库</span>
         </button>
         <button type="button" class="nav-item" data-view="reader">
-          <span class="nav-icon">读</span>
+          <span class="nav-icon" aria-hidden="true">读</span>
           <span>阅读器</span>
         </button>
         <button type="button" class="nav-item" data-view="graph">
-          <span class="nav-icon">图</span>
+          <span class="nav-icon" aria-hidden="true">图</span>
           <span>引用图谱</span>
         </button>
         <button type="button" class="nav-item" data-view="recommend">
-          <span class="nav-icon">荐</span>
+          <span class="nav-icon" aria-hidden="true">荐</span>
           <span>推荐</span>
         </button>
         <button type="button" class="nav-item" data-view="writing">
-          <span class="nav-icon">写</span>
+          <span class="nav-icon" aria-hidden="true">写</span>
           <span>写作助手</span>
         </button>
         <button type="button" class="nav-item active" data-view="translate">
-          <span class="nav-icon">译</span>
+          <span class="nav-icon" aria-hidden="true">译</span>
           <span>学术翻译</span>
         </button>
         <button type="button" class="nav-item" data-view="general">
-          <span class="nav-icon">通</span>
+          <span class="nav-icon" aria-hidden="true">通</span>
           <span>通用大模型</span>
         </button>
         <button type="button" class="nav-item" data-view="chat">
-          <span class="nav-icon">聊</span>
+          <span class="nav-icon" aria-hidden="true">聊</span>
           <span>对话 / 任务</span>
         </button>
         <button type="button" class="nav-item" data-view="status">
-          <span class="nav-icon">状</span>
+          <span class="nav-icon" aria-hidden="true">状</span>
           <span>系统状态</span>
         </button>
       </nav>
@@ -194,6 +195,7 @@
         <div class="graph-grid">
           <div class="panel graph-canvas">
             <svg id="graphSvg" role="img" aria-label="引用图谱"></svg>
+            <p class="hint graph-pan-hint">左右滑动查看完整图谱，点击节点查看论文详情。</p>
             <div id="graphNodeInfo" class="graph-node-info"></div>
           </div>
           <div class="panel graph-side">
@@ -251,13 +253,13 @@
                         placeholder="Input Encoder&#10;Retriever -> Encoder&#10;Encoder -> Decoder"></textarea>
             </label>
             <div class="row wrap">
-              <select id="diagramFormat" class="ghost small select-inline">
+              <select id="diagramFormat" class="ghost small select-inline" aria-label="流程图导出格式">
                 <option value="mermaid">Mermaid</option>
                 <option value="graphviz">Graphviz</option>
                 <option value="tikz">TikZ</option>
                 <option value="matplotlib">Matplotlib</option>
               </select>
-              <input id="diagramTitle" placeholder="图标题（可选）">
+              <input id="diagramTitle" placeholder="图标题（可选）" aria-label="流程图标题">
               <button id="diagramBtn" type="button" class="ghost small">生成脚本</button>
             </div>
             <pre id="diagramOut" class="code-out" hidden></pre>
@@ -270,8 +272,13 @@
               <input id="chartFile" type="file" accept=".csv,text/csv">
             </label>
             <div class="row wrap">
-              <input id="chartTitle" placeholder="图表标题（可选）">
+              <input id="chartTitle" placeholder="图表标题（可选）" aria-label="图表标题">
               <label>图号 <input id="chartNo" type="number" value="1" min="1"></label>
+              <select id="chartFormat" class="ghost small select-inline" aria-label="导出格式">
+                <option value="both">Matplotlib + TikZ</option>
+                <option value="matplotlib">仅 Matplotlib</option>
+                <option value="tikz">仅 TikZ / pgfplots</option>
+              </select>
               <button id="chartBtn" type="button" class="ghost small">生成图表</button>
             </div>
             <div id="chartOut" class="chart-out"></div>
@@ -556,6 +563,8 @@
           </div>
           <div class="status-list">
             <div><span>API</span><code id="stApi">/health · /api/status · /api/translate · /api/general/chat · /chat</code></div>
+            <div><span>Agent 运行时</span><code id="stAgentRuntime">—</code></div>
+            <div><span>RAG 检索</span><code id="stRetrieval">—</code></div>
             <div><span>启动</span><code>cd apps/api &amp;&amp; python -m app.server</code></div>
             <div><span>打开</span><code>http://localhost:8000/</code></div>
             <div><span>文档</span><code>http://localhost:8000/docs</code></div>
@@ -567,7 +576,8 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <script src="/static/app.js?v=3"></script>
-  <script src="/static/research.js?v=9"></script>
+  <script src="/static/vendor/katex/katex.min.js?v=0.19.1"></script>
+  <script src="/static/app.js?v=10"></script>
+  <script src="/static/research.js?v=16"></script>
 </body>
 </html>

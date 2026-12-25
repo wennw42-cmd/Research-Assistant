@@ -24,6 +24,27 @@ LLM_PROVIDER=openai_compatible
 LLM_API_KEY=sk-xxxxxx
 LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 LLM_MODEL=qwen-plus
+
+# 可选：主模型重试/熔断后的备用模型
+LLM_MAX_RETRIES=1
+LLM_FALLBACK_BASE_URL=https://api.deepseek.com/v1
+LLM_FALLBACK_API_KEY=
+LLM_FALLBACK_MODEL=deepseek-chat
+
+# Agent 并行与单轮预算
+AGENT_MAX_PARALLEL=4
+AGENT_MAX_WALL_SECONDS=120
+AGENT_MAX_TOKENS=120000
+TOOL_FILE_ROOTS=
+GITHUB_TOKEN=
+# 持久向量库与检索后端（默认 memory 可零依赖运行）
+VECTOR_STORE=memory
+VECTOR_COLLECTION=research_assistant_chunks
+QDRANT_URL=http://localhost:6333
+CHROMA_PATH=data/chroma
+PGVECTOR_DSN=
+EMBEDDING_BACKEND=auto
+RERANK_BACKEND=auto
 ```
 
 启动 HTTP 服务（含内置前端）：
@@ -33,7 +54,10 @@ pip install -r requirements.txt
 python -m app.server        # 打开 http://localhost:8000/（API 文档在 /docs）
 ```
 
-前端是 `app/static/` 下的零构建单页应用：学术翻译、通用大模型、Agent 对话/HITL、系统状态。
+前端是 `app/static/` 下的零构建单页应用：学术翻译、通用大模型、Agent 对话/HITL、流式执行轨迹、系统状态。
+
+Agent 支持两套等价入口：`POST /chat` 返回完整 JSON；`POST /chat/stream`（`text/event-stream`）按
+`phase`（Supervisor/Planner/Executor/Verifier 等节点摘要）→ `token`（答案分片）→ `result`（完整结构化结果）流式输出。
 同源托管，无需 Node、构建步骤或 CORS 配置。
 
 学术翻译走 `POST /api/translate`：
@@ -66,6 +90,7 @@ Agent 的会话记忆、轮次计数、任务中间态在进程重启后从上�
 - `GET /api/history/threads?limit=20&offset=0`：会话列表（消息数、执行轮数、最后一条预览）；
 - `GET /api/history/threads/{thread_id}`：会话详情（消息 + 每轮执行与子任务）；
 - `DELETE /thread/{thread_id}`：删除会话（级联删除消息与执行记录）。
+- `POST /chat/stream`：Agent 流式对话（SSE：`phase` / `token` / `result`；只展示可审计阶段摘要，不输出隐藏思维链）；
 
 通用大模型是独立模块（`app/general.py`），与 Agent 完全分离，不路由、不检索、不要求引用：
 
@@ -107,8 +132,11 @@ IMAGE_TIMEOUT=180
 | 文献问答 | `POST /api/qa`（单篇/多篇，返回 `[E1]` 级证据与 bbox/页码） |
 | 下载 | `POST /api/papers/download`（arXiv ID 或标题检索）、`POST /api/papers/{id}/references/download` |
 | 引用图谱 | `POST /api/graph`、`/api/graph/survey`、`/api/graph/future-work` |
+| 复现性 | `GET /api/papers/{id}/reproducibility?search_github=true|false`；版本对比接口返回 `reproducibility` 联合报告 |
 | 推荐 | `GET /api/recommend`、`POST /api/recommend/refresh`、`POST /api/recommend/feedback` |
-| 写作 | `POST /api/write/framework`、`/diagram`、`/chart` |
+| 写作 | `POST /api/write/framework`、`/diagram`、`/chart`（CSV→Matplotlib/TikZ，`format=both|matplotlib|tikz`） |
+
+阅读器内置本地打包的 **KaTeX 0.19.1**，离线渲染独立公式块及 `$...$` / `\(...\)` 行内公式；非法 LaTeX 自动回退原文，并支持一键复制 LaTeX。文献库路径解析兼容工作区迁移后的旧绝对路径。
 
 解析在后台线程池执行（同时 2 篇），状态 `queued → parsing → ready/failed`，前端轮询进度。
 `RECOMMEND_INTERVAL_HOURS>0` 时启动守护线程定期刷新 arXiv 推荐。
@@ -294,12 +322,13 @@ apps/api/
 
 | 位置 | 当前 | 生产替换 |
 |---|---|---|
-| LLM | `MockLLM` / OpenAI 兼容端 | DeepSeek / Qwen / GLM，加降级链 + 预算熔断 |
-| 检索 | 内存 TF-IDF 近似 | pgvector + pg_trgm + BGE-M3 + bge-reranker-v2-m3 |
-| 语料 | `tools/corpus.py` | PostgreSQL(pgvector) + MinIO + Docling/MinerU 解析产物 |
-| 外部检索 | `PAPER_DB` | OpenAlex + Crossref + Semantic Scholar 三源互补 |
+| LLM | `ResilientLLM`：主模型重试/熔断 + 可选备用模型 + Token/时间预算；Mock 零密钥可跑 | 多厂商三级降级链 + 集中式预算网关 |
+| 检索 | 真实库 `library.search`：Dense + BM25 → RRF → Rerank；支持 memory/Qdrant/Chroma/pgvector 与显式降级诊断 | 生产 Qdrant/pgvector + BGE-M3 + bge-reranker-v2-m3 |
+| 语料 | 优先真实 `library` DocIR/chunks；`tools/corpus.py` 仅作离线兜底 | PostgreSQL(pgvector) + MinIO + Docling/MinerU 解析产物 |
+| 外部检索 | 真实 arXiv / OpenAlex / Crossref / Semantic Scholar；失败时明确标记 `mode=demo` | 多源互补 + 限流缓存 + 重试 |
+| 工具桥接 | `tools/bridge.py` 接通真实库/翻译/图谱/引用；Mock 翻译明确失败 | 统一 Provider Gateway + 可观测 slog |
 | Checkpoint | `MemorySaver` | `PostgresSaver`（断点续跑 / HITL） |
-| 并发 | 按层串行 | LangGraph `Send` 扇出 + Celery 承载重工具 |
+| 并发 | DAG ready 层线程池真并行（`AGENT_MAX_PARALLEL`，上下文安全传播） | LangGraph `Send` 扇出 + Celery 承载重工具 |
 | 可观测 | 日志 + trace 列表 | Langfuse / OTel，`thread_id` 贯穿前后端 |
 
 ---

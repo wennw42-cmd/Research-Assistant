@@ -1,0 +1,17 @@
+.git
+.gitignore
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.venv
+**/node_modules
+**/dist
+apps/api/.env
+apps/api/data
+apps/api/app/static/generated
+*.log
+*.db
+*.db-wal
+*.db-shm
+.public-demo
+apps/api/data_public

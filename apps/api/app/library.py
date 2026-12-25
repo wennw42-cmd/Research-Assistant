@@ -28,15 +28,20 @@ from typing import Any, Iterable
 
 import pymupdf as pm
 
+from app import guardrails
 from app.config import get_settings
 from app.history import _connect, _write_conn
 from app.parsing.pipeline import parse_pdf
 from app.rag.chunker import StreamingPacker
 from app.rag.params import count_tokens
 from app.reader import build_reader
+from app.retrieval.embed import HashEmbedder, build_embedder
 from app.retrieval.pipeline import AcademicRetrievalPipeline, RetrievalConfig
 from app.retrieval.query import plan_query
+from app.retrieval.rerank import HeuristicReranker, build_reranker
+from app.retrieval.stores import InMemoryVectorStore, build_store
 from app.retrieval.types import Chunk, Filter
+from app.utils import short
 
 log = logging.getLogger(__name__)
 APP_DIR = Path(__file__).resolve().parent.parent
@@ -124,6 +129,7 @@ def _bump() -> None:
         _REV += 1
         _CACHE["pipeline"] = None
         _CACHE["chunks"] = {}
+        _CACHE["diagnostics"] = {}
 
 
 # ────────────────────────── 元数据 ──────────────────────────
@@ -131,6 +137,12 @@ def _bump() -> None:
 def _row_dict(row: sqlite3.Row) -> dict[str, Any]:
     meta = _json(row["meta_json"], {})
     stats = meta.get("stats") or {}
+    source_meta = {
+        k: meta.get(k) for k in (
+            "arxiv_url", "arxiv_comment", "code_url", "code_source",
+            "code_confidence", "github_url", "source_url",
+        ) if meta.get(k)
+    }
     return {
         "id": row["id"],
         "title": row["title"] or row["filename"] or row["id"],
@@ -150,6 +162,7 @@ def _row_dict(row: sqlite3.Row) -> dict[str, Any]:
         "duplicate_of": row["duplicate_of"],
         "stats": stats,
         "warnings": meta.get("warnings") or [],
+        "source_meta": source_meta,
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
@@ -482,19 +495,41 @@ def resume_incomplete() -> None:
         _submit(row["id"])
 
 
+def _row_path(row: sqlite3.Row, key: str, filename: str, *, must_exist: bool = False) -> Path:
+    """解析文献文件路径：优先当前 library 根目录，兼容工作区迁移后的旧绝对路径。"""
+    root = library_dir().resolve()
+    pid = str(row["id"])
+    local = (root / pid / filename).resolve()
+    if local.is_file():
+        return local
+    raw = str(row[key] or "").strip()
+    if raw:
+        stored = Path(raw)
+        candidate = (stored if stored.is_absolute() else root / stored).resolve()
+        try:
+            if candidate.is_relative_to(root) and candidate.is_file():
+                return candidate
+        except (OSError, ValueError):
+            pass
+    if must_exist:
+        raise LibraryError("原文件不存在")
+    local.parent.mkdir(parents=True, exist_ok=True)
+    return local
+
+
 def _parse_job(pid: str) -> None:
     try:
         row = _fetch(pid)
         if row is None:
             return
         _write_row(pid, status="parsing", progress=0.05, error="")
-        source = Path(row["file_path"])
-        assets = Path(row["dir"]) / "assets"
+        source = _row_path(row, "file_path", "original.pdf", must_exist=True)
+        assets = library_dir() / pid / "assets"
         assets.mkdir(parents=True, exist_ok=True)
 
         parsed = parse_pdf(source, ocr="auto", assets_dir=assets)
         docir = parsed.model_dump(mode="json")
-        Path(row["docir_path"]).write_text(
+        Path(_row_path(row, "docir_path", "docir.json")).write_text(
             json.dumps(docir, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         _write_row(pid, progress=0.42)
@@ -502,13 +537,13 @@ def _parse_job(pid: str) -> None:
         title = _doc_title(docir, row["title"])
         reader = build_reader(docir, title=title)
         _rewrite_assets(reader, assets)
-        Path(row["reader_path"]).write_text(
+        Path(_row_path(row, "reader_path", "reader.json")).write_text(
             json.dumps(reader, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         _write_row(pid, progress=0.7)
 
         chunks = _build_chunks(reader, pid, title)
-        Path(row["chunks_path"]).write_text(
+        Path(_row_path(row, "chunks_path", "chunks.json")).write_text(
             json.dumps([c.__dict__ for c in chunks], ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
@@ -692,7 +727,7 @@ def _build_chunks(reader: dict[str, Any], doc_id: str, title: str) -> list[Chunk
 
 _CACHE_LOCK = threading.Lock()
 _REV = 0
-_CACHE: dict[str, Any] = {"pipeline": None, "chunks": {}}
+_CACHE: dict[str, Any] = {"pipeline": None, "chunks": {}, "diagnostics": {}}
 
 
 def _load_chunks() -> dict[str, Chunk]:
@@ -703,7 +738,7 @@ def _load_chunks() -> dict[str, Chunk]:
         ).fetchall()
     for row in rows:
         try:
-            raw = json.loads(Path(row["chunks_path"]).read_text(encoding="utf-8"))
+            raw = json.loads(_row_path(row, "chunks_path", "chunks.json").read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             log.warning("load chunks failed %s: %s", row["id"], exc)
             continue
@@ -726,20 +761,138 @@ def _load_chunks() -> dict[str, Chunk]:
     return out
 
 
-def _pipeline() -> tuple[AcademicRetrievalPipeline, dict[str, Chunk]]:
+def _library_store(settings) -> Any:
+    kind = str(getattr(settings, "VECTOR_STORE", "memory") or "memory").strip().lower()
+    collection = str(getattr(settings, "VECTOR_COLLECTION", "research_assistant_chunks")
+                     or "research_assistant_chunks")
+    if kind == "memory":
+        return InMemoryVectorStore(collection=collection)
+    if kind == "qdrant":
+        return build_store(
+            "qdrant", url=str(getattr(settings, "QDRANT_URL", "http://localhost:6333")),
+            api_key=str(getattr(settings, "QDRANT_API_KEY", "") or ""), collection=collection,
+        )
+    if kind == "chroma":
+        raw = Path(str(getattr(settings, "CHROMA_PATH", "data/chroma") or "data/chroma"))
+        path = raw if raw.is_absolute() else (APP_DIR / raw).resolve()
+        return build_store("chroma", path=str(path), collection=collection)
+    if kind == "pgvector":
+        dsn = str(getattr(settings, "PGVECTOR_DSN", "") or "")
+        if not dsn:
+            dsn = str(getattr(settings, "POSTGRES_DSN", "") or "").replace(
+                "postgresql+asyncpg://", "postgresql://", 1,
+            )
+        return build_store("pgvector", dsn=dsn, table=collection)
+    raise ValueError(f"未知 VECTOR_STORE={kind}，可选 memory/qdrant/chroma/pgvector")
+
+
+def _pipeline(force_hash: bool = False) -> tuple[AcademicRetrievalPipeline, dict[str, Chunk]]:
     with _CACHE_LOCK:
-        if _CACHE["pipeline"] is not None:
+        if force_hash:
+            _CACHE["pipeline"] = None
+            _CACHE["chunks"] = {}
+            _CACHE["diagnostics"] = {}
+        elif _CACHE["pipeline"] is not None:
             return _CACHE["pipeline"], _CACHE["chunks"]
         chunks = _load_chunks()
         if not chunks:
             raise LibraryError("文献库里还没有解析完成的论文")
-        pipe = AcademicRetrievalPipeline(
-            list(chunks.values()),
-            config=RetrievalConfig(final_top_k=8, rerank_top_k=10, fusion_top_k=50,
-                                   use_rewrite=True, use_filter=True),
-        ).build()
-        _CACHE["pipeline"], _CACHE["chunks"] = pipe, chunks
+
+        settings = get_settings()
+        notes: list[str] = []
+        requested_store = str(getattr(settings, "VECTOR_STORE", "memory") or "memory")
+        requested_embed = "hash" if force_hash else str(getattr(settings, "EMBEDDING_BACKEND", "auto") or "auto")
+        requested_rerank = str(getattr(settings, "RERANK_BACKEND", "auto") or "auto")
+
+        try:
+            store = _library_store(settings)
+        except Exception as exc:  # noqa: BLE001
+            notes.append(f"向量库 {requested_store} 初始化失败，已回退 memory：{type(exc).__name__}: {short(str(exc), 120)}")
+            store = InMemoryVectorStore(collection=str(getattr(settings, "VECTOR_COLLECTION", "chunks")))
+
+        try:
+            embedder = build_embedder(requested_embed)
+        except Exception as exc:  # noqa: BLE001
+            notes.append(f"Embedding 后端 {requested_embed} 初始化失败，已回退 local-hash：{type(exc).__name__}")
+            embedder = HashEmbedder()
+        try:
+            reranker = build_reranker(requested_rerank)
+        except Exception as exc:  # noqa: BLE001
+            notes.append(f"Rerank 后端 {requested_rerank} 初始化失败，已回退 heuristic：{type(exc).__name__}")
+            reranker = HeuristicReranker()
+
+        cfg = RetrievalConfig(
+            final_top_k=8, rerank_top_k=10, fusion_top_k=50,
+            use_rewrite=True, use_filter=True,
+        )
+        chunk_list = list(chunks.values())
+        while True:
+            recreate = store.name == "memory"
+            try:
+                pipe = AcademicRetrievalPipeline(
+                    chunk_list, store=store, embedder=embedder,
+                    reranker=reranker, config=cfg,
+                ).build(recreate=recreate)
+                break
+            except Exception as exc:  # noqa: BLE001
+                if store.name != "memory":
+                    notes.append(f"向量库 {store.name} 构建失败，已回退 memory：{type(exc).__name__}: {short(str(exc), 120)}")
+                    store = InMemoryVectorStore(collection=str(getattr(settings, "VECTOR_COLLECTION", "chunks")))
+                    continue
+                if getattr(embedder, "name", "") != "local-hash":
+                    notes.append(f"Embedding {getattr(embedder, 'name', '')} 调用失败，已回退 local-hash：{type(exc).__name__}")
+                    embedder = HashEmbedder()
+                    continue
+                raise LibraryError(f"检索索引构建失败：{type(exc).__name__}: {short(str(exc), 180)}") from None
+
+        embedder_name = str(getattr(pipe.embedder, "name", "unknown"))
+        rerank_name = str(getattr(pipe.reranker, "name", "none")) if pipe.reranker else "none"
+        if embedder_name == "local-hash":
+            notes.append("Embedding 降级：未配置远端 Embedding 或后端不可用，当前使用确定性 local-hash（非语义模型）")
+        if rerank_name == "heuristic":
+            notes.append("Rerank 降级：未配置 Cross-Encoder 或服务不可用，当前使用启发式重排")
+        try:
+            count = int(store.count())
+        except Exception:  # noqa: BLE001
+            count = len(chunk_list)
+        diagnostics = {
+            "store_requested": requested_store,
+            "store": store.name,
+            "collection": str(getattr(settings, "VECTOR_COLLECTION", "chunks")),
+            "persistent": store.name != "memory",
+            "vector_count": count,
+            "embedder_requested": requested_embed,
+            "embedder": embedder_name,
+            "embedding_degraded": embedder_name == "local-hash",
+            "reranker_requested": requested_rerank,
+            "reranker": rerank_name,
+            "rerank_degraded": rerank_name == "heuristic",
+            "warnings": notes,
+        }
+        _CACHE["pipeline"], _CACHE["chunks"], _CACHE["diagnostics"] = pipe, chunks, diagnostics
         return pipe, chunks
+
+
+def get_chunk(chunk_id: str) -> dict[str, Any] | None:
+    """按 chunk id 读取入库片段，用于证据 quote 的精确字面校验。"""
+    with _CACHE_LOCK:
+        chunks = dict(_CACHE.get("chunks") or {})
+    if not chunks:
+        chunks = _load_chunks()
+    c = chunks.get(str(chunk_id or ""))
+    if c is None:
+        return None
+    return {
+        "id": c.id,
+        "text": c.text,
+        "doc_id": c.doc_id,
+        "title": c.title,
+        "section_path": c.section_path,
+        "page_start": c.page_start,
+        "page_end": c.page_end,
+        "block_ids": list(c.block_ids or []),
+        "metadata": dict(c.metadata or {}),
+    }
 
 
 def search(query: str, *, paper_ids: Iterable[str] | None = None, top_k: int = 6) -> dict[str, Any]:
@@ -751,7 +904,16 @@ def search(query: str, *, paper_ids: Iterable[str] | None = None, top_k: int = 6
     ids = [x for x in (paper_ids or []) if x]
     if ids:
         plan.filters.any_of["doc_id"] = ids
-    result = pipe.search(query, top_k=max(1, min(20, int(top_k))), plan=plan)
+    diagnostics = dict(_CACHE.get("diagnostics") or {})
+    try:
+        result = pipe.search(query, top_k=max(1, min(20, int(top_k))), plan=plan)
+    except Exception as exc:  # noqa: BLE001 —— 远端 embedding 查询失败时自动回退 hash 重建一次
+        if diagnostics.get("embedding_degraded"):
+            raise LibraryError(f"混合检索失败：{type(exc).__name__}: {short(str(exc), 180)}") from None
+        log.warning("hybrid search failed, rebuilding with local-hash: %s", exc)
+        pipe, by_id = _pipeline(force_hash=True)
+        diagnostics = dict(_CACHE.get("diagnostics") or {})
+        result = pipe.search(query, top_k=max(1, min(20, int(top_k))), plan=plan)
     evidence: list[dict[str, Any]] = []
     for hit in result.get("hits") or []:
         chunk = by_id.get(hit.get("id"))
@@ -765,10 +927,16 @@ def search(query: str, *, paper_ids: Iterable[str] | None = None, top_k: int = 6
             "page": chunk.page_start,
             "page_end": chunk.page_end,
             "block_id": (chunk.block_ids or [""])[0],
+            "block_ids": list(chunk.block_ids or []),
             "anchor": f"blk-{chunk.block_ids[0]}" if chunk.block_ids else "",
             "bbox": (chunk.metadata or {}).get("bbox") or [],
             "section_type": (chunk.metadata or {}).get("section_type") or "",
             "score": round(float(hit.get("score") or 0), 4),
+            "rank": hit.get("rank"),
+            "rrf": hit.get("rrf"),
+            "ranks": hit.get("ranks") or {},
+            "why": hit.get("why") or "",
+            "features": hit.get("features") or {},
             "quote": _clean_chunk_text(chunk.text)[:1400],
             "url": f"/api/papers/{chunk.doc_id}/reader?anchor={chunk.block_ids[0] if chunk.block_ids else ''}",
         })
@@ -778,55 +946,135 @@ def search(query: str, *, paper_ids: Iterable[str] | None = None, top_k: int = 6
         "plan": result.get("plan") or {},
         "engines": result.get("engines") or {},
         "stages": result.get("stages") or {},
+        "index": diagnostics,
+        "degraded": bool(
+            diagnostics.get("embedding_degraded") or diagnostics.get("rerank_degraded")
+            or diagnostics.get("store") != diagnostics.get("store_requested")
+        ),
+        "warnings": list(diagnostics.get("warnings") or []),
         "elapsed_ms": result.get("elapsed_ms") or 0,
     }
-
 
 def _clean_chunk_text(text: str) -> str:
     return re.sub(r"^【[^】]*】\n?", "", text or "").strip()
 
 
 def answer(query: str, *, paper_ids: Iterable[str] | None = None, top_k: int = 6) -> dict[str, Any]:
+    """混合检索 + 有据问答：真实模型输出必须通过出处/数值校验。"""
     found = search(query, paper_ids=paper_ids, top_k=top_k)
     evidence = found["evidence"]
-    warnings: list[str] = []
+    warnings: list[str] = list(found.get("warnings") or [])
+    suspicious = []
+    for item in evidence:
+        suspicious.extend(guardrails.inspect_text(item.get("quote") or ""))
+    if suspicious:
+        warnings.append(f"检测到 {len(suspicious)} 条疑似提示注入内容，已在送入模型前隔离。")
     if not evidence:
-        return {**found, "answer": "文献库中没有检索到与该问题相关的原文片段。", "mode": "none",
-                "warnings": ["没有证据，未调用模型生成答案。"]}
+        return {
+            **found,
+            "answer": "文献库中没有检索到与该问题相关的原文片段。",
+            "mode": "none",
+            "warnings": ["没有证据，未调用模型生成答案。"],
+            "verification": {"passed": True, "citations": [], "confidence": 0.0},
+        }
 
     settings = get_settings()
     if settings.use_mock_llm:
         answer_text = _extractive_answer(evidence)
         warnings.append("未配置可用大模型，返回检索证据原文（未生成摘要）。")
-        mode = "extractive"
-    else:
-        try:
-            from app.providers.llm import get_llm
+        return {
+            **found,
+            "answer": answer_text,
+            "mode": "extractive",
+            "warnings": warnings,
+            "model": "mock" if settings.use_mock_llm else settings.LLM_MODEL,
+            "confidence": 0.0,
+            "missing": "",
+            "citations": [],
+            "verification": {
+                "passed": True,
+                "mode": "extractive",
+                "citations": [],
+                "confidence": 0.0,
+                "note": "离线模式只返回逐字原文摘录，不作生成式归纳",
+            },
+        }
 
-            messages = [
-                {"role": "system", "content": (
-                    "你是科研文献问答助手。只能依据用户提供的证据回答，"
-                    "每个结论后用 [E1] 这样的编号标注依据；证据不足就明确说“文献中没有足够信息”。"
-                    "不要使用证据之外的文献、DOI 或数字，不要编造引用。"
-                    "用与问题相同的语言回答，先给结论，再给必要的细节。"
-                )},
-                {"role": "user", "content": _evidence_prompt(query, evidence)},
-            ]
-            resp = get_llm().chat(messages, temperature=0.1, max_tokens=1600)
-            answer_text = (getattr(resp, "content", "") or "").strip()
-            if not answer_text:
-                raise RuntimeError("模型返回空答案")
-            mode = "llm"
-            if "[E" not in answer_text:
-                warnings.append("模型未在答案中标注证据编号，请以下方原文片段为准。")
-        except Exception as exc:  # noqa: BLE001
-            log.warning("grounded answer failed: %s", exc)
-            answer_text = _extractive_answer(evidence)
-            warnings.append(f"模型调用失败，已降级为原文证据：{exc}")
-            mode = "extractive"
+    try:
+        from app.grounded_qa import _parse_marker, answer_question
+        from app.providers.llm import get_llm
 
-    return {**found, "answer": answer_text, "mode": mode, "warnings": warnings,
-            "model": get_settings().LLM_MODEL}
+        context = [
+            {
+                "chunk_id": str(e.get("id") or f"{e.get('paper_id')}#{e.get('block_id')}"),
+                "text": str(e.get("quote") or ""),
+                "file": str(e.get("title") or e.get("paper_id") or ""),
+                "page": int(e.get("page") or 0),
+                "score": float(e.get("score") or 0.0),
+            }
+            for e in evidence
+        ]
+        verified = answer_question(query, context, llm=get_llm(), retries=1)
+        raw_answer = str(verified.get("answer") or "").strip()
+        index_by_chunk = {str(item["chunk_id"]): i for i, item in enumerate(context, 1)}
+
+        def _to_ui_marker(match: re.Match[str]) -> str:
+            parsed = _parse_marker(match.group(1))
+            if not parsed:
+                return match.group(0)
+            _file, _page, chunk_id = parsed
+            idx = index_by_chunk.get(chunk_id)
+            return f"[E{idx}]" if idx else match.group(0)
+
+        answer_text = re.sub(r"\[来源[:：]\s*([^\[\]]+?)\]", _to_ui_marker, raw_answer)
+        citations = list(verified.get("citations") or [])
+        missing = str(verified.get("missing") or "").strip()
+        confidence = float(verified.get("confidence") or 0.0)
+        if not answer_text:
+            raise RuntimeError("有据问答返回空答案")
+        if missing:
+            warnings.append(f"证据缺口：{missing}")
+        if not citations and not answer_text.startswith("现有文献无法确定"):
+            warnings.append("模型答案未返回可校验引用，已降低置信度。")
+        verification = {
+            "passed": bool(citations) or answer_text.startswith("现有文献无法确定"),
+            "mode": "grounded",
+            "citations": citations,
+            "confidence": confidence,
+            "missing": missing,
+        }
+        return {
+            **found,
+            "answer": answer_text,
+            "mode": "grounded",
+            "warnings": warnings,
+            "model": settings.LLM_MODEL,
+            "confidence": confidence,
+            "missing": missing,
+            "citations": citations,
+            "verification": verification,
+        }
+    except Exception as exc:  # noqa: BLE001
+        log.warning("grounded answer failed: %s", exc)
+        answer_text = _extractive_answer(evidence)
+        warnings.append(f"模型有据问答失败，已降级为逐字原文摘录：{exc}")
+        return {
+            **found,
+            "answer": answer_text,
+            "mode": "extractive",
+            "warnings": warnings,
+            "model": settings.LLM_MODEL,
+            "confidence": 0.0,
+            "missing": "",
+            "citations": [],
+            "verification": {
+                "passed": True,
+                "mode": "extractive",
+                "citations": [],
+                "confidence": 0.0,
+                "note": "生成失败，返回逐字原文摘录",
+            },
+        }
 
 
 def _evidence_prompt(query: str, evidence: list[dict[str, Any]]) -> str:
@@ -853,7 +1101,7 @@ def reader(pid: str) -> dict[str, Any]:
     if row["status"] != "ready":
         raise LibraryError(f"文献尚未解析完成（{row['status']}）")
     try:
-        data = json.loads(Path(row["reader_path"]).read_text(encoding="utf-8"))
+        data = json.loads(_row_path(row, "reader_path", "reader.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise LibraryError(f"阅读器数据读取失败：{exc}") from None
     data["paper"] = _public(_row_dict(row))
@@ -863,16 +1111,12 @@ def reader(pid: str) -> dict[str, Any]:
 
 def file_path(pid: str) -> Path:
     row = _require(pid)
-    path = Path(row["file_path"]).resolve()
-    root = library_dir().resolve()
-    if not path.is_relative_to(root) or not path.is_file():
-        raise LibraryError("原文件不存在")
-    return path
+    return _row_path(row, "file_path", "original.pdf", must_exist=True)
 
 
 def asset_path(pid: str, name: str) -> Path:
     row = _require(pid)
-    base = (Path(row["dir"]) / "assets").resolve()
+    base = (library_dir() / pid / "assets").resolve()
     path = (base / Path(name).name).resolve()
     if not path.is_relative_to(base) or not path.is_file():
         raise LibraryError("资源不存在")
@@ -881,7 +1125,7 @@ def asset_path(pid: str, name: str) -> Path:
 
 def _doc_view(row: sqlite3.Row) -> dict[str, Any]:
     try:
-        reader = json.loads(Path(row["reader_path"]).read_text(encoding="utf-8"))
+        reader = json.loads(_row_path(row, "reader_path", "reader.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise LibraryError(f"阅读器数据读取失败：{exc}") from None
     sections: list[dict[str, Any]] = []
@@ -902,8 +1146,8 @@ def _doc_view(row: sqlite3.Row) -> dict[str, Any]:
             "version": row["version"] or ""}
 
 
-def compare_versions(pid: str, other_id: str) -> dict[str, Any]:
-    """两版差异：语义判定 + 逐段规则 diff（不调用 LLM，避免上百次请求）。"""
+def compare_versions(pid: str, other_id: str, *, search_github: bool = False) -> dict[str, Any]:
+    """两版差异：语义判定 + 逐段规则 diff + GitHub 复现性联合报告。"""
     if pid == other_id:
         raise LibraryError("请选择两篇不同的文献")
     a, b = _require(pid), _require(other_id)
@@ -918,13 +1162,35 @@ def compare_versions(pid: str, other_id: str) -> dict[str, Any]:
         a, b = b, a
     from app.agents.dedup import compare_papers
 
-    return compare_papers(_doc_view(a), _doc_view(b), use_llm=False)
+    result = compare_papers(_doc_view(a), _doc_view(b), use_llm=False, api_key="", base_url="")
+    result["paper_ids"] = {"a": a["id"], "b": b["id"]}
+    try:
+        from app import reproducibility
+
+        repro = reproducibility.compare_papers(
+            a["id"], b["id"], search_github=bool(search_github),
+        )
+        result["reproducibility"] = repro
+        comparison = repro.get("comparison") or {}
+        extra = list(comparison.get("diff_detail") or [])
+        if extra:
+            result["diff_detail"] = list(result.get("diff_detail") or []) + extra
+        summary = str(comparison.get("summary") or "").strip()
+        if summary:
+            result["diff_summary"] = (str(result.get("diff_summary") or "").rstrip() + "\n" + summary).strip()
+    except Exception as exc:  # noqa: BLE001 —— GitHub 检查失败不影响正文版本 diff
+        log.warning("reproducibility compare failed: %s", exc)
+        result["reproducibility"] = {
+            "error": f"{type(exc).__name__}: {exc}",
+            "comparison": {"summary": "GitHub 复现性检查失败，版本正文差异不受影响。", "diff_detail": []},
+        }
+    return result
 
 
 def _translations(pid: str) -> dict[str, Any]:
     row = _require(pid)
     try:
-        return json.loads(Path(row["translations_path"]).read_text(encoding="utf-8"))
+        return json.loads(_row_path(row, "translations_path", "translations.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -942,7 +1208,7 @@ def translate_blocks(
     if row["status"] != "ready":
         raise LibraryError("文献尚未解析完成")
     try:
-        reader_data = json.loads(Path(row["reader_path"]).read_text(encoding="utf-8"))
+        reader_data = json.loads(_row_path(row, "reader_path", "reader.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise LibraryError(f"阅读器数据读取失败：{exc}") from None
 
@@ -979,7 +1245,7 @@ def translate_blocks(
                 done += 1
         except Exception as exc:  # noqa: BLE001
             warnings.append(f"{block.get('id')}: {exc}")
-    Path(row["translations_path"]).write_text(
+    Path(_row_path(row, "translations_path", "translations.json")).write_text(
         json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     remaining = len(todo) - done

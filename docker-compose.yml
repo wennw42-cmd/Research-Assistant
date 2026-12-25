@@ -1,0 +1,78 @@
+services:
+  research-assistant:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      LLM_MODEL: ${LLM_MODEL:-qwen-plus}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-4096}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-60}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-1}
+      LLM_FALLBACK_BASE_URL: ${LLM_FALLBACK_BASE_URL:-}
+      LLM_FALLBACK_API_KEY: ${LLM_FALLBACK_API_KEY:-}
+      LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
+      VISION_MODEL: ${VISION_MODEL:-qwen3-vl-plus}
+      IMAGE_MODEL: ${IMAGE_MODEL:-wanx2.1-t2i-turbo}
+      IMAGE_API_BASE: ${IMAGE_API_BASE:-https://dashscope.aliyuncs.com/api/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      RERANK_MODEL: ${RERANK_MODEL:-bge-reranker-v2-m3}
+      RERANK_BASE_URL: ${RERANK_BASE_URL:-}
+      VECTOR_STORE: ${VECTOR_STORE:-memory}
+      VECTOR_COLLECTION: ${VECTOR_COLLECTION:-research_assistant_chunks}
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+      CHROMA_PATH: ${CHROMA_PATH:-/app/data/chroma}
+      PGVECTOR_DSN: ${PGVECTOR_DSN:-}
+      EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-auto}
+      RERANK_BACKEND: ${RERANK_BACKEND:-auto}
+      AGENT_MAX_REVISION: ${AGENT_MAX_REVISION:-2}
+      AGENT_MAX_TOOL_STEPS: ${AGENT_MAX_TOOL_STEPS:-4}
+      AGENT_HITL: ${AGENT_HITL:-false}
+      RETRIEVAL_TOP_K: ${RETRIEVAL_TOP_K:-6}
+      AGENT_MAX_PARALLEL: ${AGENT_MAX_PARALLEL:-4}
+      AGENT_MAX_WALL_SECONDS: ${AGENT_MAX_WALL_SECONDS:-120}
+      AGENT_MAX_TOKENS: ${AGENT_MAX_TOKENS:-120000}
+      TOOL_FILE_ROOTS: ${TOOL_FILE_ROOTS:-}
+      SQLITE_PATH: /app/data/research_assistant.db
+      LIBRARY_PATH: /app/data/library
+      RECOMMEND_INTERVAL_HOURS: ${RECOMMEND_INTERVAL_HOURS:-0}
+      OCR_LANG: ${OCR_LANG:-eng}
+      OPENALEX_MAILTO: ${OPENALEX_MAILTO:-}
+      CROSSREF_MAILTO: ${CROSSREF_MAILTO:-}
+      SEMANTIC_SCHOLAR_KEY: ${SEMANTIC_SCHOLAR_KEY:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      PUBLIC_DEMO_USER: ${PUBLIC_DEMO_USER:-}
+      PUBLIC_DEMO_PASSWORD: ${PUBLIC_DEMO_PASSWORD:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - research_data:/app/data
+      - generated_assets:/app/app/static/generated
+    restart: unless-stopped
+
+  qdrant:
+    image: ${QDRANT_IMAGE:-qdrant/qdrant:latest}
+    profiles: ["qdrant"]
+    ports:
+      - "${QDRANT_PORT:-6333}:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+volumes:
+  research_data:
+  generated_assets:
+  qdrant_data:

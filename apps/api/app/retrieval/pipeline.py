@@ -142,6 +142,7 @@ class AcademicRetrievalPipeline:
             "rrf": round(h.rrf, 6),
             "ranks": h.ranks,
             "why": h.why,
+            "features": dict(getattr(h, "features", {}) or {}),
             "doc_id": h.chunk.doc_id,
             "title": h.chunk.title,
             "section_path": h.chunk.section_path,

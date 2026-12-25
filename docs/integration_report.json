@@ -1,0 +1,30 @@
+{
+  "generated_at": "2026-12-24T21:24:41",
+  "checks": {
+    "qdrant": {
+      "status": "pass",
+      "url": "http://127.0.0.1:6335",
+      "collection": "ra_integration_1c4d7c26",
+      "chunks": 18,
+      "count": 18,
+      "reopened_count": 18,
+      "top_id": "llm:setup",
+      "reopened_top_id": "vit:setup",
+      "elapsed_ms": 778.4
+    },
+    "embedding": {
+      "status": "skipped",
+      "reason": "未指定 --include-remote"
+    },
+    "rerank": {
+      "status": "skipped",
+      "reason": "未指定 --include-remote"
+    }
+  },
+  "summary": {
+    "passed": 1,
+    "failed": 0,
+    "skipped": 2,
+    "status": "pass"
+  }
+}

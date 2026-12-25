@@ -1,0 +1,57 @@
+{
+  "base_url": "http://127.0.0.1:8011",
+  "generated_at": "2026-12-24T21:31:27",
+  "steps": [
+    {
+      "step": "健康检查与配置",
+      "status": "pass",
+      "detail": "model=qwen-plus mock=False store=memory",
+      "data": null
+    },
+    {
+      "step": "文献库",
+      "status": "pass",
+      "detail": "ready_papers=3",
+      "data": null
+    },
+    {
+      "step": "阅读器结构",
+      "status": "pass",
+      "detail": "blocks=157 formulas=9",
+      "data": {
+        "paper_id": "1706-03762v1-0a9bff1be3"
+      }
+    },
+    {
+      "step": "版本与复现性对比",
+      "status": "pass",
+      "detail": "verdict=duplicate diff=120 repro=none",
+      "data": {
+        "a": "1706-03762v1-0a9bff1be3",
+        "b": "1706-03762-bdfaa68d89"
+      }
+    },
+    {
+      "step": "引用图谱",
+      "status": "pass",
+      "detail": "nodes=3 edges=1 communities=2",
+      "data": null
+    },
+    {
+      "step": "CSV → TikZ/pgfplots",
+      "status": "pass",
+      "detail": "type=bar chars=988",
+      "data": null
+    },
+    {
+      "step": "Agent SSE 流式",
+      "status": "pass",
+      "detail": "phases=4 tokens=52 total_ms=521.34 usage=True",
+      "data": null
+    }
+  ],
+  "summary": {
+    "passed": 7,
+    "failed": 0
+  }
+}

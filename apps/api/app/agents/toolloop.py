@@ -10,7 +10,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
-from app import config
+from app import config, guardrails, runtime
 from app.agents.tools.registry import RunContext, registry
 from app.providers.llm import BaseLLM
 from app.utils import get_logger, short
@@ -53,8 +53,21 @@ def run_tool_loop(
     msgs: list[dict[str, Any]] = list(messages)
     pool: list[dict[str, Any]] = list(evidence_pool or [])
 
+    stop_reason = ""
+    rt = runtime.current() or runtime.for_key(ctx.trace_id)
     for step in range(1, max_steps + 1):
-        resp = llm.chat(msgs, tools=tools_specs)
+        try:
+            if rt is not None:
+                rt.check_budget()
+            resp = llm.chat(msgs, tools=tools_specs)
+        except runtime.BudgetExceeded as exc:
+            stop_reason = str(exc)
+            log.warning("tool loop 被预算截断: %s", exc)
+            break
+        except Exception as exc:  # noqa: BLE001
+            stop_reason = f"模型调用失败：{type(exc).__name__}: {short(str(exc), 160)}"
+            log.error("tool loop 模型调用失败: %s", exc)
+            break
         if not resp.has_calls:
             result.final_summary = resp.content
             if resp.content:
@@ -64,16 +77,35 @@ def run_tool_loop(
         msgs.append({"role": "assistant", "content": resp.content or "", "tool_calls": resp.tool_calls})
         result.turns.append({"role": "assistant", "content": resp.content or "", "tool_calls": resp.tool_calls})
 
-        for call in resp.tool_calls:
+        for call_idx, call in enumerate(resp.tool_calls, 1):
             name = call["function"]["name"]
             args_raw = call["function"].get("arguments", "{}")
+            tool_id = f"tool:{step}:{call_idx}:{name}"
+            if rt is not None:
+                rt.emit_phase(
+                    node=f"tool:{name}", label=f"调用工具 · {name}",
+                    summary=short(str(args_raw).replace("\n", " "), 100),
+                    status="running", step_id=tool_id,
+                )
+                try:
+                    rt.check_budget()
+                except runtime.BudgetExceeded as exc:
+                    rt.emit_phase(
+                        node=f"tool:{name}", label=f"工具 · {name}",
+                        summary=f"因预算限制未执行：{exc}", status="failed", step_id=tool_id,
+                    )
+                    stop_reason = str(exc)
+                    break
             ctx.extra["evidence_pool"] = pool           # 让 write_section 等工具吃到已有证据
             env = registry.invoke(name, args_raw, ctx)
+            safe_tool_payload, guard_findings = guardrails.sanitize_tool_result(
+                env, tool_name=name, runtime_key=ctx.trace_id,
+            )
             tool_msg = {
                 "role": "tool",
                 "tool_call_id": call.get("id", ""),
                 "name": name,
-                "content": json.dumps(env, ensure_ascii=False),
+                "content": safe_tool_payload,
             }
             msgs.append(tool_msg)
             result.turns.append(tool_msg)
@@ -83,16 +115,43 @@ def run_tool_loop(
                 "step": step, "tool": name, "ok": env.get("ok"),
                 "args": args_raw if len(args_raw) < 300 else args_raw[:300] + "…",
                 "cited": len(new_cards),
+                "mode": (env.get("data") or {}).get("mode", ""),
+                "guardrail_findings": len(guard_findings),
+                "metrics": env.get("metrics") or {},
                 "latency_ms": (env.get("metrics") or {}).get("latency_ms"),
             })
+            latency_ms = (env.get("metrics") or {}).get("latency_ms")
+            if rt is not None:
+                ok = bool(env.get("ok"))
+                rt.emit_phase(
+                    node=f"tool:{name}", label=f"工具 · {name}",
+                    summary=(f"完成 · 证据 {len(new_cards)} 条" if ok else "失败 · 请查看工具返回")
+                            + (f" · 隔离 {len(guard_findings)} 条注入" if guard_findings else "")
+                            + (f" · {latency_ms} ms" if latency_ms is not None else ""),
+                    status="done" if ok else "failed", step_id=tool_id,
+                )
             log.info("step=%d tool=%-20s ok=%s cited=%d", step, name, env.get("ok"), len(new_cards))
+        if stop_reason:
+            break
+
+    if stop_reason and not result.final_summary:
+        result.final_summary = f"（运行预算或模型异常，已提前收口）{stop_reason}"
 
     # 收口：若最后一步是工具结果（模型还没说话），强制要一次无工具的总结
     if not result.final_summary:
-        closing = llm.chat(msgs + [{"role": "user", "content": "基于上述工具结果给出结构化结论，保留引用锚点。"}],
-                           tools=None)
-        result.final_summary = closing.content
-        result.turns.append({"role": "assistant", "content": closing.content})
+        try:
+            if rt is not None:
+                rt.check_budget()
+            closing = llm.chat(
+                msgs + [{"role": "user", "content": "基于上述工具结果给出结构化结论，保留引用锚点。"}],
+                tools=None,
+            )
+            result.final_summary = closing.content
+            result.turns.append({"role": "assistant", "content": closing.content})
+        except runtime.BudgetExceeded as exc:
+            result.final_summary = f"（运行预算限制，提前收口）{exc}"
+        except Exception as exc:  # noqa: BLE001
+            result.final_summary = f"（模型暂时不可用，已收口）{short(str(exc), 160)}"
 
     result.evidence = pool
     result.assistant_text = short(result.final_summary, 4000)

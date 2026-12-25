@@ -7,7 +7,7 @@
 
   const RA = window.RA;
   if (!RA) return;
-  const { api, el, toast, download, setView } = RA;
+  const { api, el, toast, download, setView, renderMath, renderRichText, renderMathBlock } = RA;
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
@@ -46,6 +46,7 @@
 
   // 模型答案里的 **加粗** 用 DOM 节点渲染，其余字符原样当文本，杜绝 innerHTML
   function boldText(text) {
+    if (renderRichText) return renderRichText(text);
     const frag = document.createDocumentFragment();
     const re = /\*\*([^*]+)\*\*/g;
     let last = 0;
@@ -56,6 +57,46 @@
     }
     if (last < text.length) frag.append(document.createTextNode(text.slice(last)));
     return frag;
+  }
+
+  // 把问答正文中的 [E1] 变成可点击锚点，一键跳到证据对应的原文段落。
+  function linkEvidenceMarkers(root, evidence) {
+    if (!root || !Array.isArray(evidence) || !evidence.length) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node.parentElement && !node.parentElement.closest('.katex')) nodes.push(node);
+    }
+    const re = /\[E(\d+)\]/g;
+    for (const node of nodes) {
+      const source = node.nodeValue || '';
+      re.lastIndex = 0;
+      if (!re.test(source)) continue;
+      re.lastIndex = 0;
+      const frag = document.createDocumentFragment();
+      let last = 0;
+      for (let m = re.exec(source); m; m = re.exec(source)) {
+        if (m.index > last) frag.append(document.createTextNode(source.slice(last, m.index)));
+        const item = evidence[Number(m[1]) - 1];
+        if (item) {
+          const target = item.title || item.paper_title || item.paper_id || '原文';
+          frag.append(el('button', {
+            type: 'button',
+            class: 'cite evidence-ref',
+            text: m[0],
+            title: `定位至《${target}》第 ${item.page || '?'} 页`,
+            'aria-label': `定位证据 ${m[0]}：${target}，第 ${item.page || '?'} 页`,
+            onclick: () => openReader(item.paper_id, item.page, item.block_id),
+          }));
+        } else {
+          frag.append(document.createTextNode(m[0]));
+        }
+        last = m.index + m[0].length;
+      }
+      if (last < source.length) frag.append(document.createTextNode(source.slice(last)));
+      node.replaceWith(frag);
+    }
   }
 
   function paperTitle(p) {
@@ -320,14 +361,95 @@
     }
   }
 
-  async function compareVersions(a, b) {
+  function repoStatusChip(rep) {
+    if (!rep || !rep.found) return el('span', { class: 'chip muted', text: '未发现仓库' });
+    if (rep.verified) return el('span', { class: 'chip', text: `README 已核验 · ${rep.confidence || 'medium'}` });
+    return el('span', { class: 'chip warn', text: '仓库未核验' });
+  }
+
+  function repoCard(rep, fallbackLabel) {
+    const card = el('article', { class: 'evidence repro-card' });
+    const label = rep?.paper?.version || fallbackLabel;
+    const title = short(rep?.paper?.title || fallbackLabel, 48);
+    card.append(el('div', { class: 'evidence-head' },
+      el('strong', { text: `${label} · ${title}` }), repoStatusChip(rep)));
+    if (!rep || !rep.found) {
+      card.append(el('p', { class: 'hint', text: (rep?.warnings || ['未发现 GitHub 仓库'])[0] }));
+      return card;
+    }
+    if (rep.repo_url) {
+      card.append(el('p', {},
+        el('a', {
+          href: rep.repo_url, target: '_blank', rel: 'noopener noreferrer',
+          text: rep.full_name || rep.repo_url,
+        })));
+    }
+    const meta = rep.metadata || {};
+    card.append(el('p', {
+      class: 'hint',
+      text: `复现性信号评分 ${rep.score ?? 0}/100 · Stars ${meta.stars ?? '—'} · License ${meta.license || '—'}`,
+    }));
+    if (meta.latest_commit?.sha) {
+      card.append(el('p', {
+        class: 'hint',
+        text: `最近 commit ${meta.latest_commit.sha} · ${meta.latest_commit.date || ''} · ${meta.latest_commit.message || ''}`,
+      }));
+    }
+    if (meta.latest_release?.tag) {
+      card.append(el('p', {
+        class: 'hint',
+        text: `最近 release ${meta.latest_release.tag} · ${meta.latest_release.published_at || ''}`,
+      }));
+    }
+    const present = (rep.signals || []).filter((sig) => sig.present);
+    if (present.length) {
+      card.append(el('div', { class: 'row wrap' },
+        ...present.map((sig) => el('span', {
+          class: 'chip', text: sig.label,
+          title: (sig.evidence || []).join('；'),
+        }))));
+    } else {
+      card.append(el('p', { class: 'hint', text: '未识别到训练代码、权重、数据集或复现脚本等可核验线索。' }));
+    }
+    for (const warning of rep.warnings || []) card.append(el('p', { class: 'warning', text: warning }));
+    return card;
+  }
+
+  function renderReproPanel(repro) {
+    const wrap = el('section', { class: 'repro-panel' },
+      el('h4', { text: 'GitHub 复现性联合分析' }));
+    if (repro.error) {
+      wrap.append(el('p', { class: 'warning', text: repro.error }));
+      return wrap;
+    }
+    const comp = repro.comparison || {};
+    const delta = Number(comp.score_delta || 0);
+    wrap.append(
+      el('div', { class: 'repro-grid' },
+        repoCard(repro.a, '旧版'),
+        repoCard(repro.b, '新版')),
+      el('p', { class: 'qa-text' }, el('strong', { text: comp.summary || '两版复现性差异不足。' })),
+      el('div', { class: 'row wrap' },
+        el('span', {
+          class: `chip ${delta > 0 ? '' : delta < 0 ? 'warn' : 'muted'}`,
+          text: `评分变化 ${delta >= 0 ? '+' : ''}${delta}`,
+        }),
+        comp.same_repo ? el('span', { class: 'chip', text: '同一仓库' }) : null,
+        ...(comp.added_signal_labels || []).map((x) => el('span', { class: 'chip', text: `新增 ${x}` })),
+        ...(comp.removed_signal_labels || []).map((x) => el('span', { class: 'chip warn', text: `减少 ${x}` })),
+      ));
+    return wrap;
+  }
+
+  async function compareVersions(a, b, searchGithub = false) {
     const host = $('#libCompare');
     const vnum = (p) => { const m = /(\d+)$/.exec(p.version || ''); return m ? Number(m[1]) : -1; };
     if (vnum(a) < 0 || (vnum(b) >= 0 && vnum(a) > vnum(b))) [a, b] = [b, a];
     host.hidden = false;
-    host.replaceChildren(emptyNote('对比中…', '基于两篇文献的解析结果逐段比较。'));
+    host.replaceChildren(emptyNote('对比中…', searchGithub ? '正在联网检查 GitHub 代码复现性…' : '基于解析结果逐段比较。'));
     try {
-      const d = await api(`/api/papers/${a.id}/compare/${b.id}`);
+      const query = searchGithub ? '?search_github=true' : '';
+      const d = await api(`/api/papers/${encodeURIComponent(a.id)}/compare/${encodeURIComponent(b.id)}${query}`);
       const detail = (d.diff_detail || []).filter((x) => x.change && x.change !== 'unchanged');
       const nodes = [
         el('h3', { text: '版本对比' }),
@@ -336,10 +458,17 @@
           el('strong', { text: `${VERDICT_LABEL[d.verdict] || d.verdict} · 相似度 ${Math.round((d.similarity || 0) * 100)}%` })),
         d.version_advice ? el('p', { class: 'qa-text', text: d.version_advice }) : null,
         d.diff_summary ? el('p', { class: 'hint', text: d.diff_summary.split('\n')[0] }) : null,
-        detail.length ? el('h4', { text: `差异段落（${detail.length}）` }) : null,
-        ...detail.slice(0, 20).map((x) => el('article', { class: 'evidence' },
+        d.reproducibility ? renderReproPanel(d.reproducibility) : null,
+        d.reproducibility ? el('button', {
+          type: 'button', class: 'ghost small',
+          text: searchGithub ? '已执行 GitHub 联网检查' : '联网检查 GitHub 复现性',
+          disabled: searchGithub,
+          onclick: () => compareVersions(a, b, true),
+        }) : null,
+        detail.length ? el('h4', { text: `差异与复现性变化（${detail.length}）` }) : null,
+        ...detail.slice(0, 24).map((x) => el('article', { class: 'evidence' },
           el('strong', { text: `${x.heading || '正文'} · ${CHANGE_LABEL[x.change] || x.change}` }),
-          el('p', { class: 'hint', text: short(x.summary || '', 300) }))),
+          el('p', { class: 'hint', text: short(x.summary || '', 320) }))),
       ];
       host.replaceChildren(...nodes.filter(Boolean));
       host.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -384,23 +513,71 @@
       });
       out.replaceChildren();
       const answer = data.answer || '（没有生成摘要，见下方证据原文）';
-      const body = el('div', { class: 'qa-text' });
-      body.append(boldText(answer));   // 只处理 **加粗**，其余按纯文本渲染
-      out.append(body);
-      for (const w of data.warnings || []) out.append(el('p', { class: 'warning', text: w }));
       const evidence = data.evidence || [];
+      const body = el('div', { class: 'qa-text' });
+      body.append(boldText(answer));   // 只处理 **加粗** 与公式，其余按纯文本渲染
+      linkEvidenceMarkers(body, evidence);
+      out.append(body);
+
+      const modeLabel = { grounded: '有据生成', extractive: '原文摘录', none: '无证据', llm: '有据生成' }[data.mode] || data.mode || '问答';
+      const engines = data.engines || {};
+      const stages = data.stages || {};
+      const verification = data.verification || {};
+      const index = data.index || {};
+      const meta = el('div', { class: 'row wrap qa-meta' },
+        el('span', { class: 'chip', text: modeLabel }));
+      if (data.model) meta.append(el('span', { class: 'chip muted', text: data.model }));
+      if (index.store) meta.append(el('span', { class: 'chip muted', text: `向量库 ${index.store}${index.persistent ? '（持久）' : ''}` }));
+      if (engines.embedder) meta.append(el('span', { class: 'chip muted', text: `Dense ${engines.embedder}` }));
+      if (engines.reranker) meta.append(el('span', { class: 'chip muted', text: `Rerank ${engines.reranker}` }));
+      if (index.embedding_degraded) meta.append(el('span', { class: 'chip warn', text: 'Embedding 降级' }));
+      if (index.rerank_degraded) meta.append(el('span', { class: 'chip warn', text: 'Rerank 降级' }));
+      if (stages.rewrites != null) meta.append(el('span', { class: 'chip muted', text: `${stages.rewrites} 路改写` }));
+      if (stages.dense_hits != null || stages.sparse_hits != null) {
+        meta.append(el('span', { class: 'chip muted', text: `Dense ${stages.dense_hits || 0} · BM25 ${stages.sparse_hits || 0}` }));
+      }
+      if (verification.passed === true) meta.append(el('span', { class: 'chip', text: '出处校验通过' }));
+      if (verification.passed === false) meta.append(el('span', { class: 'chip warn', text: '校验未通过' }));
+      if (typeof data.confidence === 'number' && data.confidence > 0) {
+        meta.append(el('span', { class: 'chip muted', text: `置信度 ${Math.round(data.confidence * 100)}%` }));
+      }
+      out.append(meta);
+      for (const w of data.warnings || []) out.append(el('p', { class: 'warning', text: w }));
+      const retrievalDiagnostics = {
+        query: data.query,
+        plan: data.plan || {},
+        engines,
+        stages,
+        index,
+        elapsed_ms: data.elapsed_ms,
+      };
+      out.append(el('details', { class: 'details' },
+        el('summary', { text: '查看 RAG 检索诊断（改写 / 过滤 / RRF / Rerank）' }),
+        el('pre', { text: JSON.stringify(retrievalDiagnostics, null, 2) })));
       if (evidence.length) {
         out.append(el('h4', { text: '原文证据' }));
         evidence.forEach((e, i) => {
+          const quote = el('blockquote');
+          quote.append(renderMath ? renderMath(e.quote || '') : document.createTextNode(e.quote || ''));
           const row = el('article', { class: 'evidence' },
             el('div', { class: 'evidence-head' },
               el('strong', { text: `[E${i + 1}] ${short(e.title || e.paper_title || e.paper_id, 60)}` }),
               el('span', { class: 'hint', text: `${e.section || '正文'} · 第 ${e.page || '?'} 页` })),
-            el('blockquote', { text: e.quote || '' }),
+            quote,
             el('button', {
               type: 'button', class: 'ghost small', text: '定位原文',
               onclick: () => openReader(e.paper_id, e.page, e.block_id),
             }));
+          const rankBits = [];
+          if (e.rank != null) rankBits.push(`最终 #${e.rank}`);
+          if (e.score != null) rankBits.push(`score ${e.score}`);
+          if (e.rrf != null) rankBits.push(`RRF ${e.rrf}`);
+          if (rankBits.length) row.append(el('p', { class: 'hint', text: rankBits.join(' · ') }));
+          if (e.why || e.ranks || e.features) {
+            row.append(el('details', { class: 'details' },
+              el('summary', { text: '查看该证据的检索得分详情' }),
+              el('pre', { text: JSON.stringify({ rank: e.rank, rrf: e.rrf, ranks: e.ranks, why: e.why, features: e.features }, null, 2) })));
+          }
           out.append(row);
         });
       }
@@ -440,6 +617,8 @@
     S.activePage = 0;
     await loadReader(page, blockId);
   }
+
+  RA.openReader = openReader;
 
   async function loadReader(page, blockId) {
     const pid = S.readerId;
@@ -543,9 +722,25 @@
       node = el(`h${level}`, { class: 'reader-heading' });
       node.append(...inlineSegments(block));
     } else if (type === 'formula') {
-      node = block.latex || block.text
-        ? el('pre', { class: 'reader-formula', text: block.latex || block.text })
-        : imageBlock(block, '公式');
+      if (block.latex || block.text) {
+        const tex = String(block.latex || block.text).trim();
+        node = el('div', { class: 'reader-formula' });
+        if (block.latex_approx) node.append(el('span', { class: 'formula-badge', text: 'LaTeX 近似' }));
+        const rendered = renderMathBlock ? renderMathBlock(tex) : el('pre', { text: tex });
+        node.append(rendered);
+        if (rendered.dataset && rendered.dataset.rendered === 'true') {
+          node.append(el('div', { class: 'reader-formula-tools' },
+            el('span', { class: 'hint', text: 'KaTeX 排版' }),
+            el('button', {
+              type: 'button', class: 'ghost small', text: '复制 LaTeX',
+              onclick: () => copyLatex(tex),
+            })));
+        } else {
+          node.append(el('p', { class: 'hint', text: '公式无法解析，已保留 LaTeX 原文。' }));
+        }
+      } else {
+        node = imageBlock(block, '公式');
+      }
     } else if (type === 'table') {
       node = el('div', { class: 'reader-table' });
       if (block.markdown) node.append(el('pre', { text: block.markdown }));
@@ -569,9 +764,20 @@
 
     const zh = (S.translations[id] || {}).zh;
     if ($('#readerBilingual').checked && zh) {
-      node.append(el('div', { class: 'block-translation', text: zh }));
+      const translation = el('div', { class: 'block-translation' });
+      translation.append(renderMath ? renderMath(zh) : document.createTextNode(zh));
+      node.append(translation);
     }
     return node;
+  }
+
+  async function copyLatex(tex) {
+    try {
+      await navigator.clipboard.writeText(tex);
+      toast('已复制 LaTeX 源码');
+    } catch (error) {
+      toast('复制失败，请手动选择公式源码', true);
+    }
   }
 
   function imageBlock(block, label) {
@@ -590,9 +796,10 @@
 
   function inlineSegments(block) {
     const segments = block.segments;
-    if (!segments || !segments.length) return [document.createTextNode(block.text || '')];
+    const renderPlain = (text) => (renderMath ? renderMath(text || '') : document.createTextNode(text || ''));
+    if (!segments || !segments.length) return [renderPlain(block.text || '')];
     return segments.map((seg) => {
-      if (seg.kind !== 'cite') return document.createTextNode(seg.text || '');
+      if (seg.kind !== 'cite') return renderPlain(seg.text || '');
       return el('button', {
         type: 'button', class: `cite ${seg.status || 'missing'}`,
         text: seg.text || '',
@@ -915,16 +1122,26 @@
     for (const node of nodes) {
       const p = pos.get(node.id);
       if (!p) continue;
-      const group = svgEl('g', { class: `graph-node role-${node.role || 'normal'}`, tabindex: '0', role: 'button' });
-      group.append(svgEl('title', { text: `${node.title}（${node.role === 'keystone' ? '基石' : node.role === 'peripheral' ? '边缘衍生' : '普通'}）` }));
+      const roleLabel = node.role === 'keystone' ? '基石' : node.role === 'peripheral' ? '边缘衍生' : '普通';
+      const group = svgEl('g', {
+        class: `graph-node role-${node.role || 'normal'}`,
+        tabindex: '0', role: 'button',
+        'aria-label': `${node.title}，${roleLabel}论文，按回车查看详情`,
+      });
+      group.append(svgEl('title', { text: `${node.title}（${roleLabel}）` }));
+      // 透明命中区扩大可点击范围；视觉半径保持不变。
+      group.append(svgEl('circle', {
+        class: 'graph-hit', cx: p.x, cy: p.y, r: Math.max(p.r + 8, 20),
+        fill: 'transparent', stroke: 'transparent',
+      }));
       group.append(svgEl('circle', {
         cx: p.x, cy: p.y, r: p.r, fill: node.color || '#5b8c7f',
         stroke: node.role === 'keystone' ? '#0f6b5c' : node.role === 'peripheral' ? '#c9a227' : '#ffffff',
         'stroke-width': node.role === 'normal' ? 1.5 : 3,
       }));
       const label = svgEl('text', {
-        x: p.x, y: p.y + p.r + 13, 'text-anchor': 'middle', 'font-size': '10', fill: '#10221f',
-        'pointer-events': 'none',
+        x: p.x, y: p.y + p.r + 15, 'text-anchor': 'middle', 'font-size': '12',
+        'font-weight': '600', fill: '#10221f', 'pointer-events': 'none',
       });
       label.textContent = short(node.title || node.label || node.id, 20);
       group.append(label);
@@ -1215,12 +1432,14 @@
     form.append('file', S.chartFile);
     form.append('title', $('#chartTitle').value.trim());
     form.append('figure_no', String(Number($('#chartNo').value) || 1));
+    form.append('format', $('#chartFormat').value);
     const host = $('#chartOut');
-    host.replaceChildren(emptyNote('生成中…', '识别列类型并生成 Matplotlib 脚本。'));
+    host.replaceChildren(emptyNote('生成中…', '识别列类型并生成 Matplotlib / TikZ 脚本。'));
     try {
       const data = await api('/api/write/chart', { method: 'POST', body: form });
       host.replaceChildren();
       if (data.image_url) host.append(el('img', { src: data.image_url, alt: '生成的学术图表' }));
+      else if (data.preview_note) host.append(el('p', { class: 'hint', text: data.preview_note }));
       else host.append(el('p', { class: 'warning', text: '脚本已生成，但本地渲染失败；可在下方脚本中排查依赖。' }));
       host.append(
         el('p', { class: 'hint', text: `图表类型：${data.chart?.name || '—'}（${data.chart?.type || '—'}）` }),
@@ -1228,7 +1447,32 @@
         el('p', { class: 'hint', text: data.caption?.en || '' }),
       );
       for (const issue of data.issues || []) host.append(el('p', { class: 'warning', text: issue }));
-      host.append(el('pre', { class: 'code-out', text: data.script || '' }));
+
+      const selected = data.selected_format || 'both';
+      if (selected !== 'tikz' && data.script) {
+        host.append(
+          el('h4', { text: 'Matplotlib Python 脚本' }),
+          el('div', { class: 'row wrap' },
+            el('button', {
+              type: 'button', class: 'ghost small', text: '下载 figure.py',
+              onclick: () => download(data.filename || 'figure.py', data.script, 'text/x-python'),
+            }),
+            el('span', { class: 'hint', text: data.run || '' })),
+          el('pre', { class: 'code-out', text: data.script }),
+        );
+      }
+      if (data.tikz && selected !== 'matplotlib') {
+        host.append(
+          el('h4', { text: 'TikZ / pgfplots（LaTeX）' }),
+          el('div', { class: 'row wrap' },
+            el('button', {
+              type: 'button', class: 'ghost small', text: '下载 figure.tex',
+              onclick: () => download(data.tikz.filename || 'figure.tex', data.tikz.script, 'application/x-tex'),
+            }),
+            el('span', { class: 'hint', text: data.tikz.run || '' })),
+          el('pre', { class: 'code-out', text: data.tikz.script || '' }),
+        );
+      }
     } catch (error) {
       host.replaceChildren(el('p', { class: 'warning', text: error.message }));
     }

@@ -18,9 +18,9 @@ export interface UseSyncScrollOptions {
 
 export interface UseSyncScrollResult {
   /** 绑定到左侧滚动容器 */
-  leftRef: RefObject<HTMLDivElement | null>;
+  leftRef: RefObject<HTMLDivElement>;
   /** 绑定到右侧滚动容器 */
-  rightRef: RefObject<HTMLDivElement | null>;
+  rightRef: RefObject<HTMLDivElement>;
   /** 当前主导侧 */
   leader: Side;
   /** 布局被外部改动后手动重测、重新对齐 */

@@ -32,6 +32,7 @@ from app import recommend as rec
 
 log = logging.getLogger(__name__)
 APP_DIR = Path(__file__).resolve().parent.parent
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 REC_STATE = APP_DIR / "data" / "recommend"
 _STOP = {
     "the", "and", "for", "with", "from", "that", "this", "are", "was", "were", "using",
@@ -260,6 +261,15 @@ def _merge_meta(pid: str, extra: dict[str, Any], paper: rec.Paper | None = None)
     if row is None:
         return
     meta = library._json(row["meta_json"], {})
+    if paper is not None:
+        code_url, code_source = rec.extract_code(
+            (paper.abstract, "abstract"), (paper.comment, "comment"),
+        )
+        if code_url:
+            meta.setdefault("code_url", code_url)
+            meta.setdefault("code_source", code_source)
+        if paper.comment:
+            meta.setdefault("arxiv_comment", paper.comment)
     meta.update(extra)
     fields: dict[str, Any] = {"meta_json": json.dumps(meta, ensure_ascii=False)}
     if paper is not None:
@@ -367,9 +377,13 @@ def diagram(description: Any, fmt: str = "mermaid", title: str = "") -> dict[str
         raise StudioError(str(exc)) from None
 
 
-def chart(csv_text: str, *, title: str = "", figure_no: int = 1) -> dict[str, Any]:
+def chart(csv_text: str, *, title: str = "", figure_no: int = 1,
+          fmt: str = "both") -> dict[str, Any]:
     if len(csv_text.encode("utf-8")) > 2 * 1024 * 1024:
         raise StudioError("CSV 超过 2 MB 上限")
+    fmt = (fmt or "both").strip().lower()
+    if fmt not in ("both", "matplotlib", "tikz"):
+        raise StudioError("format 只能是 both、matplotlib 或 tikz")
     try:
         rows = list(csv.DictReader(io.StringIO(csv_text)))
     except Exception as exc:  # noqa: BLE001
@@ -383,13 +397,18 @@ def chart(csv_text: str, *, title: str = "", figure_no: int = 1) -> dict[str, An
         result = chart_analyze(rows, None, title=title.strip() or None, figure_no=int(figure_no))
     except ValueError as exc:
         raise StudioError(str(exc)) from None
-    result["image_url"] = _render_chart(result.get("script") or "")
+    result["selected_format"] = fmt
+    result["image_url"] = ""
+    if fmt in ("both", "matplotlib"):
+        result["image_url"] = _render_chart(result.get("script") or "")
+    else:
+        result["preview_note"] = "已选择 TikZ/pgfplots 导出；不生成 PNG 预览，可下载 figure.tex 后编译。"
     return result
 
 
 def _render_chart(script: str) -> str:
     """只在本地跑由 ``app.chart`` 生成的脚本；失败时保留脚本，不伪造图片。"""
-    out_dir = APP_DIR / "static" / "generated" / "charts"
+    out_dir = STATIC_DIR / "generated" / "charts"
     out_dir.mkdir(parents=True, exist_ok=True)
     name = uuid.uuid4().hex[:12]
     work = out_dir / name

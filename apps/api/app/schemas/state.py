@@ -22,6 +22,7 @@ Route = Literal[
 class GraphState(TypedDict, total=False):
     # ── 身份与输入 ──
     thread_id: str
+    run_id: str                     # 本轮图线程 id，LangGraph 工作线程据此取回运行时预算/事件
     user_id: str
     query: str
     attachment_context: str          # 用户上传附件已解析的文本（本轮有效）
@@ -60,6 +61,7 @@ def new_state(query: str, thread_id: str = "default", user_id: str = "anonymous"
     """构造一次对话的初始状态。"""
     return GraphState(
         thread_id=thread_id,
+        run_id="",
         user_id=user_id,
         query=query,
         attachment_context=attachment_context,

@@ -11,11 +11,13 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Sequence
 
-from app import config
+from app import config, runtime
 from app.utils import extract_json, get_logger, short
 
 log = get_logger("ra.providers")
@@ -80,23 +82,176 @@ class BaseLLM:
         return [_hash_embedding(t) for t in texts]
 
 
+class CircuitBreaker:
+    """轻量熔断器：连续失败后短暂停止请求，避免整轮任务反复等待超时。"""
+
+    def __init__(self, threshold: int = 3, cooldown_seconds: float = 30.0) -> None:
+        self.threshold = max(1, int(threshold))
+        self.cooldown_seconds = max(1.0, float(cooldown_seconds))
+        self.failures = 0
+        self.open_until = 0.0
+        self._lock = threading.Lock()
+
+    def allow(self) -> bool:
+        with self._lock:
+            return time.monotonic() >= self.open_until
+
+    def success(self) -> None:
+        with self._lock:
+            self.failures = 0
+            self.open_until = 0.0
+
+    def failure(self) -> None:
+        with self._lock:
+            self.failures += 1
+            if self.failures >= self.threshold:
+                self.open_until = time.monotonic() + self.cooldown_seconds
+
+
+_BREAKER_LOCK = threading.Lock()
+_BREAKERS: dict[str, CircuitBreaker] = {}
+
+
+def _breaker_for(provider: BaseLLM) -> CircuitBreaker:
+    key = f"{getattr(provider, 'base_url', '')}|{provider.model_name}"
+    with _BREAKER_LOCK:
+        breaker = _BREAKERS.get(key)
+        if breaker is None:
+            breaker = CircuitBreaker()
+            _BREAKERS[key] = breaker
+        return breaker
+
+
+class ResilientLLM(BaseLLM):
+    """主模型 + 备用模型：重试、熔断、Token/时间预算与降级事件。"""
+
+    def __init__(self, providers: Sequence[BaseLLM], *, retries: int = 1,
+                 base_delay: float = 0.2, runtime_key: str = "") -> None:
+        self.providers = list(providers)
+        if not self.providers:
+            raise ValueError("ResilientLLM 至少需要一个 Provider")
+        self.retries = max(0, int(retries))
+        self.base_delay = max(0.0, float(base_delay))
+        self.runtime_key = str(runtime_key or "")
+        self.model_name = self.providers[0].model_name
+
+    def _runtime(self):
+        return runtime.current() or runtime.for_key(self.runtime_key)
+
+    def _record_degrade(self, kind: str, detail: str, **extra: Any) -> None:
+        rt = self._runtime()
+        if rt is not None:
+            rt.record_degraded(kind, detail, **extra)
+
+    def _emit(self, **kwargs: Any) -> None:
+        rt = self._runtime()
+        if rt is not None:
+            rt.emit_phase(**kwargs)
+
+    def chat(self, messages, tools=None, tool_choice=None, temperature=None, max_tokens=None) -> ChatResponse:
+        errors: list[str] = []
+        rt = self._runtime()
+        for idx, provider in enumerate(self.providers):
+            name = str(getattr(provider, "model_name", f"provider-{idx}") or f"provider-{idx}")
+            breaker = _breaker_for(provider)
+            if not breaker.allow():
+                msg = f"{name} 处于熔断冷却期"
+                errors.append(msg)
+                self._record_degrade("circuit_open", msg, model=name)
+                continue
+            for attempt in range(self.retries + 1):
+                try:
+                    if rt is not None:
+                        rt.check_budget()
+                    resp = provider.chat(
+                        messages, tools=tools, tool_choice=tool_choice,
+                        temperature=temperature, max_tokens=max_tokens,
+                    )
+                    breaker.success()
+                    if attempt > 0:
+                        self._emit(
+                            node="model-retry", label="模型重试",
+                            summary=f"{name} 第 {attempt + 1} 次调用成功",
+                            status="done", step_id=f"retry:{name}",
+                        )
+                    if idx > 0:
+                        detail = f"主模型不可用，已由备用模型 {name} 接管"
+                        self._record_degrade("model_fallback", detail, model=name)
+                        self._emit(
+                            node="model-fallback", label="模型降级", summary=detail,
+                            status="done", step_id=f"fallback:{name}",
+                        )
+                    if rt is not None:
+                        try:
+                            rt.record_usage(resp.usage)
+                        except runtime.BudgetExceeded:
+                            # 本次结果仍返回；下一轮 LLM / 工具调用前会被预算检查截断。
+                            pass
+                    return resp
+                except runtime.BudgetExceeded:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    last = f"{name}: {type(exc).__name__}: {short(str(exc), 160)}"
+                    errors.append(last)
+                    log.warning("LLM provider 失败 model=%s attempt=%d/%d: %s",
+                                name, attempt + 1, self.retries + 1, exc)
+                    if attempt < self.retries:
+                        self._record_degrade("model_retry", last, model=name, attempt=attempt + 1)
+                        self._emit(
+                            node="model-retry", label="模型重试",
+                            summary=f"{name} 第 {attempt + 1} 次重试",
+                            status="running", step_id=f"retry:{name}",
+                        )
+                        if self.base_delay:
+                            time.sleep(self.base_delay * (2 ** attempt))
+                        continue
+            breaker.failure()
+            if self.retries > 0:
+                self._emit(
+                    node="model-retry", label="模型重试",
+                    summary=f"{name} 重试后仍失败",
+                    status="failed", step_id=f"retry:{name}",
+                )
+            self._record_degrade("model_error", errors[-1] if errors else f"{name} 调用失败", model=name)
+        raise RuntimeError("所有模型调用失败：" + "；".join(errors[-4:]))
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        errors: list[str] = []
+        for provider in self.providers:
+            if not _breaker_for(provider).allow():
+                continue
+            try:
+                return provider.embed(texts)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{provider.model_name}: {exc}")
+        raise RuntimeError("所有 Embedding Provider 调用失败：" + "；".join(errors[-3:]))
+
+
 class OpenAICompatibleLLM(BaseLLM):
     """真实模型：任意 OpenAI 兼容端点。"""
 
-    def __init__(self, settings: config.Settings | None = None) -> None:
+    def __init__(self, settings: config.Settings | None = None, *,
+                 api_key: str | None = None, base_url: str | None = None,
+                 model: str | None = None, timeout: float | None = None,
+                 temperature: float | None = None, max_tokens: int | None = None) -> None:
         from openai import OpenAI  # 延迟导入，保证 mock 模式零依赖可跑
 
         s = settings or config.get_settings()
         self.settings = s
-        self.model_name = s.LLM_MODEL
-        self._client = OpenAI(api_key=s.LLM_API_KEY, base_url=s.LLM_BASE_URL, timeout=s.LLM_TIMEOUT)
+        self.model_name = model or s.LLM_MODEL
+        self.api_key = s.LLM_API_KEY if api_key is None else api_key
+        self.base_url = (s.LLM_BASE_URL if base_url is None else base_url) or ""
+        self.temperature = s.LLM_TEMPERATURE if temperature is None else temperature
+        self.max_tokens = s.LLM_MAX_TOKENS if max_tokens is None else max_tokens
+        self._client = OpenAI(api_key=self.api_key, base_url=self.base_url,
+                              timeout=s.LLM_TIMEOUT if timeout is None else timeout)
 
     def chat(self, messages, tools=None, tool_choice=None, temperature=None, max_tokens=None) -> ChatResponse:
         kwargs: dict[str, Any] = {
-            "model": self.settings.LLM_MODEL,
+            "model": self.model_name,
             "messages": list(messages),
-            "temperature": self.settings.LLM_TEMPERATURE if temperature is None else temperature,
-            "max_tokens": self.settings.LLM_MAX_TOKENS if max_tokens is None else max_tokens,
+            "temperature": self.temperature if temperature is None else temperature,
+            "max_tokens": self.max_tokens if max_tokens is None else max_tokens,
         }
         if tools:
             kwargs["tools"] = list(tools)
@@ -344,9 +499,18 @@ def _loads(raw: Any) -> Any:
         return None
 
 
-def get_llm(settings: config.Settings | None = None) -> BaseLLM:
+def get_llm(settings: config.Settings | None = None, *, runtime_key: str = "") -> BaseLLM:
     s = settings or config.get_settings()
     if s.use_mock_llm:
         log.info("LLM 降级为 MockLLM（未配置 LLM_API_KEY 或 LLM_PROVIDER=mock）")
         return MockLLM()
-    return OpenAICompatibleLLM(s)
+    primary = OpenAICompatibleLLM(s)
+    providers: list[BaseLLM] = [primary]
+    if s.LLM_FALLBACK_MODEL and s.LLM_FALLBACK_API_KEY:
+        providers.append(OpenAICompatibleLLM(
+            s,
+            api_key=s.LLM_FALLBACK_API_KEY,
+            base_url=s.LLM_FALLBACK_BASE_URL or s.LLM_BASE_URL,
+            model=s.LLM_FALLBACK_MODEL,
+        ))
+    return ResilientLLM(providers, retries=s.LLM_MAX_RETRIES, runtime_key=runtime_key)

@@ -33,6 +33,7 @@ from typing import Any, Sequence
 if __package__ in (None, ""):                       # 允许 python app/grounded_qa.py
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app import guardrails
 from app.providers import BaseLLM, get_llm
 from app.utils import extract_json, get_logger, short
 
@@ -204,7 +205,10 @@ def _default_llm() -> BaseLLM | None:
 def _ask(llm: BaseLLM, question: str, frags: list[Fragment],
          feedback: list[str] | None = None) -> dict[str, Any] | None:
     ctx = "\n\n".join(
-        f"[F{i}] file={f.file} page={f.page} chunk_id={f.chunk_id}\n{f.text[:MAX_FRAG_CHARS]}"
+        f"[F{i}] file={f.file} page={f.page} chunk_id={f.chunk_id}\n"
+        + guardrails.wrap_untrusted(
+            f.text[:MAX_FRAG_CHARS], source=f"检索片段 {f.chunk_id}",
+        )
         for i, f in enumerate(frags, 1))
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
