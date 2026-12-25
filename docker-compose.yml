@@ -17,9 +17,13 @@ services:
       LLM_FALLBACK_BASE_URL: ${LLM_FALLBACK_BASE_URL:-}
       LLM_FALLBACK_API_KEY: ${LLM_FALLBACK_API_KEY:-}
       LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
-      VISION_MODEL: ${VISION_MODEL:-qwen3-vl-plus}
+      VISION_MODEL: ${VISION_MODEL:-qwen2-vl-plus}
+      VISION_FALLBACK_MODEL: ${VISION_FALLBACK_MODEL:-qwen3-vl-plus}
+      VISION_BASE_URL: ${VISION_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      VISION_API_KEY: ${VISION_API_KEY:-}
       IMAGE_MODEL: ${IMAGE_MODEL:-wanx2.1-t2i-turbo}
       IMAGE_API_BASE: ${IMAGE_API_BASE:-https://dashscope.aliyuncs.com/api/v1}
+      IMAGE_API_KEY: ${IMAGE_API_KEY:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3}
       EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-}
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}

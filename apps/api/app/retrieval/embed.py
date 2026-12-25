@@ -73,11 +73,27 @@ class OpenAIEmbedder(Embedder):
     name = "openai-compatible"
 
     def __init__(self, *, base_url: str = "", api_key: str = "", model: str = "",
-                 dim: int = 0, batch_size: int = 32, timeout: float = 30.0) -> None:
-        self.base_url = (base_url or os.getenv("EMBEDDING_BASE_URL")
-                         or os.getenv("LLM_BASE_URL") or "").rstrip("/")
-        self.api_key = api_key or os.getenv("EMBEDDING_API_KEY") or os.getenv("LLM_API_KEY") or ""
-        self.model = model or os.getenv("EMBEDDING_MODEL") or "text-embedding-3-small"
+                 dim: int = 0, batch_size: int = 16, timeout: float = 30.0) -> None:
+        from app import config
+
+        settings = config.get_settings()
+        self.base_url = (
+            base_url
+            or os.getenv("EMBEDDING_BASE_URL")
+            or os.getenv("LLM_BASE_URL")
+            or settings.EMBEDDING_BASE_URL
+            or settings.LLM_BASE_URL
+            or ""
+        ).rstrip("/")
+        self.api_key = (
+            api_key
+            or os.getenv("EMBEDDING_API_KEY")
+            or os.getenv("LLM_API_KEY")
+            or settings.EMBEDDING_API_KEY
+            or settings.LLM_API_KEY
+            or ""
+        )
+        self.model = model or os.getenv("EMBEDDING_MODEL") or settings.EMBEDDING_MODEL or "text-embedding-3-small"
         self.dim = dim
         self.batch_size = batch_size
         self.timeout = timeout

@@ -1,8 +1,8 @@
 """通用大模型模块：模型问答 + 图片理解 + 文生图 + 图片转文字（OCR）。
 
 与 Agent 完全分离：不路由、不检索文献库、不要求引用锚点。
-- 问答：直接调用已配置的 OpenAI 兼容模型（默认阿里云百炼 qwen-plus）。
-- 图片理解：qwen3-vl-plus，走 OpenAI 兼容多模态消息。
+- 问答：直接调用已配置的 OpenAI 兼容文本模型（由 LLM_MODEL / LLM_BASE_URL 决定）。
+- 图片理解：由 VISION_MODEL / VISION_BASE_URL / VISION_API_KEY 独立配置（当前使用 Qwen2-VL）。
 - 文生图：通义万相，走 DashScope 异步任务接口，生成结果下载到 static/generated。
 - 图片转文字：复用 ``app.parsing.attachments`` 的 OCR 流水线，只接受图片。
 - 语音：前端使用浏览器原生 Web Speech API（语音识别 / 朗读），后端不接收、不保存音频。
@@ -309,35 +309,60 @@ def image_chat(
     """图片理解：把图片和问题一起交给多模态模型。"""
     settings = config.get_settings()
     name, prompt, messages = _build_vision_messages(filename, data, question)
-    if settings.use_mock_llm:
+    vision_key = settings.VISION_API_KEY or settings.LLM_API_KEY
+    vision_base = settings.VISION_BASE_URL or settings.LLM_BASE_URL
+    if not vision_key or (settings.use_mock_llm and not settings.VISION_API_KEY):
         raise GeneralError(
-            "图片理解需要真实模型：请在 apps/api/.env 配置 LLM_API_KEY 并重启"
+            "图片理解需要真实模型：请在 apps/api/.env 配置 VISION_API_KEY / VISION_BASE_URL 并重启"
         )
-    model_name = model or settings.VISION_MODEL
+    requested_model = model or settings.VISION_MODEL
+    candidates = []
+    for candidate in (requested_model, settings.VISION_FALLBACK_MODEL):
+        if candidate and candidate not in candidates:
+            candidates.append(candidate)
     if client is None:
         from openai import OpenAI
 
         client = OpenAI(
-            api_key=settings.LLM_API_KEY,
-            base_url=settings.LLM_BASE_URL,
+            api_key=vision_key,
+            base_url=vision_base,
             timeout=settings.LLM_TIMEOUT,
         )
-    try:
-        resp = client.chat.completions.create(
-            model=model_name,
-            messages=messages,
-            temperature=0.2,
-            max_tokens=2048,
-        )
-    except Exception as exc:  # noqa: BLE001
-        log.error("vision chat failed: %s", _safe_error(exc))
-        raise GeneralError(f"图片理解失败：{_safe_error(exc)}") from None
+
+    resp = None
+    used_model = requested_model
+    for idx, candidate in enumerate(candidates):
+        try:
+            resp = client.chat.completions.create(
+                model=candidate,
+                messages=messages,
+                temperature=0.2,
+                max_tokens=2048,
+            )
+            used_model = candidate
+            break
+        except Exception as exc:  # noqa: BLE001
+            message = _safe_error(exc)
+            status_code = getattr(exc, "status_code", None)
+            model_missing = (
+                status_code == 404
+                or "model_not_found" in message.lower()
+                or "model not exist" in message.lower()
+            )
+            if model_missing and idx < len(candidates) - 1:
+                log.warning("vision model %s unavailable; fallback to %s", candidate, candidates[idx + 1])
+                continue
+            log.error("vision chat failed: %s", message)
+            raise GeneralError(f"图片理解失败：{message}") from None
+    if resp is None:
+        raise GeneralError("图片理解没有可用模型")
     answer = (resp.choices[0].message.content or "").strip()
     if not answer:
         raise GeneralError("模型没有返回内容，请重试")
     return {
         "answer": answer,
-        "model": model_name,
+        "model": used_model,
+        "requested_model": requested_model,
         "usage": getattr(resp, "usage", None),
         "filename": name,
         "question": prompt,
@@ -456,14 +481,15 @@ def generate_image(
     """文生图：提交 DashScope 异步任务，轮询完成后把图片落到本地。"""
     settings = config.get_settings()
     text, size, count, negative = _image_gen_params(prompt, size, n, negative_prompt)
-    if settings.use_mock_llm:
+    image_key = settings.IMAGE_API_KEY or settings.VISION_API_KEY or settings.LLM_API_KEY
+    if not image_key:
         raise GeneralError(
-            "图片生成需要真实模型：请在 apps/api/.env 配置 LLM_API_KEY 并重启"
+            "图片生成需要真实模型：请在 apps/api/.env 配置 IMAGE_API_KEY / VISION_API_KEY 并重启"
         )
     model_name = model or settings.IMAGE_MODEL
     base = (settings.IMAGE_API_BASE or "https://dashscope.aliyuncs.com/api/v1").rstrip("/")
     headers = {
-        "Authorization": f"Bearer {settings.LLM_API_KEY}",
+        "Authorization": f"Bearer {image_key}",
         "Content-Type": "application/json",
         "X-DashScope-Async": "enable",
     }

@@ -33,10 +33,14 @@ class Settings(BaseSettings):
     LLM_FALLBACK_BASE_URL: str = ""
     LLM_FALLBACK_MODEL: str = ""
 
-    # ── 多模态（阿里云百炼）──
-    VISION_MODEL: str = "qwen3-vl-plus"
+    # ── 多模态（可与文本 LLM 使用不同厂商/Key）──
+    VISION_MODEL: str = "qwen2-vl-plus"
+    VISION_FALLBACK_MODEL: str = "qwen3-vl-plus"
+    VISION_BASE_URL: str = ""
+    VISION_API_KEY: str = ""
     IMAGE_MODEL: str = "wanx2.1-t2i-turbo"
     IMAGE_API_BASE: str = "https://dashscope.aliyuncs.com/api/v1"
+    IMAGE_API_KEY: str = ""
     IMAGE_TIMEOUT: int = 180
 
     # ── Embedding / Rerank ──
