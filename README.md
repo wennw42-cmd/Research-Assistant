@@ -4,7 +4,7 @@
 
 [MIT License](LICENSE) · [贡献指南](CONTRIBUTING.md)
 
-面向科研阅读、论证与写作的全栈 AI Agent 工作台。后端使用 FastAPI + LangGraph，前端包含零构建科研工作台与 TypeScript 对比阅读器；默认 `mock` 模式可离线运行，配置任意 OpenAI 兼容接口即可切换真实模型。
+面向科研阅读、论证与写作的全栈 AI Agent 工作台。后端使用 FastAPI + LangGraph，前端包含零构建科研工作台（内置中英双栏同步对照）与 TypeScript 同步滚动内核；默认 `mock` 模式可离线运行，配置任意 OpenAI 兼容接口即可切换真实模型。
 
 ## 技术架构
 
@@ -12,9 +12,9 @@
 
 | 层次 | 主要实现 |
 |---|---|
-| 前端交互层 | 零构建科研工作台、TypeScript/Vite 对比阅读器、KaTeX、SVG 引用图谱、SSE Agent 轨迹 |
+| 前端交互层 | 零构建科研工作台、内置中英双栏同步对照、TypeScript/Vite 同步滚动内核、KaTeX、SVG 引用图谱、SSE Agent 轨迹 |
 | 服务与编排层 | FastAPI、REST、SSE `/chat/stream`、Supervisor 路由、DAG Planner、并发 Executor、Verifier/Reflector、HITL |
-| 文档与检索层 | PyMuPDF、XY-Cut 版式分析、Tesseract OCR、DocIR、Dense + BM25、RRF、Rerank、memory/Qdrant/Chroma/pgvector |
+| 文档与检索层 | PyMuPDF、XY-Cut 版式分析、Tesseract OCR、DocIR、Dense + BM25、RRF、Rerank（Qwen3-Rerank 原生适配 + 启发式降级）、memory/Qdrant/Chroma/pgvector |
 | 模型与工具层 | DeepSeek 文本模型、Qwen-VL 视觉通道、Qwen Embedding、Function Calling 工具链、arXiv/Crossref/OpenAlex/S2/GitHub |
 | 图谱与写作层 | NetworkX PageRank/中心性/Louvain、Future Work 聚类去重、综述框架、CSV→Matplotlib/TikZ、BibTeX/LaTeX |
 | 运维与安全层 | Docker/Compose、SQLite/本地存储、健康检查、Prompt Injection 隔离、引用/数值 Guardrails、可选 Basic Auth |
@@ -91,11 +91,11 @@ python scripts/import_official_pdfs.py \
 |---|---|
 | Agent 工作流 | Supervisor 路由、任务 DAG 规划与同层真并行、六专业子 Agent、主备模型降级/重试/熔断、时间/Token 预算、真实 Function Calling、证据校验/反思、HITL |
 | 流式体验 | `/chat/stream` SSE 实时推送节点、并行子任务、工具调用、模型降级事件与答案分片，前端展示可审计执行轨迹 |
-| 抗幻觉 RAG | 持久向量库（memory/Qdrant/Chroma/pgvector）、Dense + BM25 → RRF → Rerank、检索诊断与消融、块级锚点/页码/bbox 溯源 |
+| 抗幻觉 RAG | 持久向量库（memory/Qdrant/Chroma/pgvector）、Dense + BM25 → RRF → Rerank（Qwen3-Rerank / 启发式降级）、检索诊断与消融、块级锚点/页码/bbox 溯源 |
 | 文档解析 | 单/双栏 PDF、标题树、公式/表格/图片区块、扫描件 OCR、541 页长文档流式解析 |
-| 文献工作流 | 文献库、语义去重与 v1/v7 版本差异 + GitHub 复现性联合报告、KaTeX 公式排版双语阅读器、引用图谱、综述与 Future Work、推荐、写作与 CSV→Matplotlib/TikZ 图表 |
+| 文献工作流 | 文献库、语义去重与 v1/v7 版本差异 + GitHub 复现性联合报告、KaTeX 公式排版双语阅读器、中英双栏同步对照、引用图谱、综述与 Future Work、推荐、写作与 CSV→Matplotlib/TikZ 图表 |
 | 模型能力 | 学术翻译、通用问答、图片理解、文生图、语音交互（浏览器 Web Speech API） |
-| 可复现性 | 81 项离线测试、Ruff + ESLint 静态检查、Docker 镜像（内置 Tesseract 中英文语言包）、Docker Compose 本地/自托管运行 |
+| 可复现性 | 91 项离线测试、Ruff + ESLint 静态检查、Docker 镜像（内置 Tesseract 中英文语言包）、Docker Compose 本地/自托管运行 |
 
 ## 赛题硬性用例
 
@@ -153,20 +153,24 @@ ARCHITECTURE.md 系统架构、关键决策与风险预案
 |---|---|---|
 | ![引用图谱](docs/screenshots/04-citation-graph.png) | ![CSV TikZ](docs/screenshots/05-csv-tikz.png) | ![Agent 流式](docs/screenshots/06-agent-stream.png) |
 
+| 中英双栏同步对照 | 系统状态 |
+|---|---|
+| ![中英双栏同步对照](docs/screenshots/12-bilingual-compare.png) | ![系统状态](docs/screenshots/07-system-status.png) |
+
 | 移动端文献库 | 移动端阅读器 | 移动端图谱 | 移动端图表 |
 |---|---|---|---|
 | ![移动端文献库](docs/screenshots/08-mobile-library.png) | ![移动端阅读器](docs/screenshots/09-mobile-reader.png) | ![移动端图谱](docs/screenshots/10-mobile-graph.png) | ![移动端图表](docs/screenshots/11-mobile-writing-chart.png) |
 
-桌面 7 张 + 移动端 4 张截图可用 `node scripts/capture_screenshots.mjs --base-url http://127.0.0.1:8011` 自动重建。
+桌面 8 张 + 移动端 4 张截图可用 `node scripts/capture_screenshots.mjs --base-url http://127.0.0.1:8011` 自动重建。
 
 ## 验证与评测
 
-- 全量自动化测试：`cd apps/api && python -m pytest -q`（81 项）；
+- 全量自动化测试：`cd apps/api && python -m pytest -q`（91 项）；
 - 量化性能报告：[`docs/EVALUATION.md`](docs/EVALUATION.md)，前端审计见 [`docs/FRONTEND_AUDIT.md`](docs/FRONTEND_AUDIT.md)；
 - 代码质量：`cd apps/api && ruff check app tests ../../scripts`；`cd apps/web/compare && npm run lint && npm run build`；
 - GitHub Actions CI：`.github/workflows/ci.yml`，自动执行 Ruff、ESLint、测试、评测、TypeScript 构建、Docker 构建与容器健康检查；
-- Docker 实际验证：镜像可构建，容器启动后 `/health`、`/`、`/api/status` 均返回 200，容器内 81 项测试通过；
+- Docker 实际验证：镜像可构建，容器启动后 `/health`、`/`、`/api/status` 均返回 200，容器内 91 项测试通过；
 - 可选 Qdrant：`docker compose --profile qdrant up --build`（配合 `VECTOR_STORE=qdrant`）；
 - 真实 Qdrant 联调：`python -m app.integration_check --qdrant-url http://127.0.0.1:6333`（真实写入/检索/重连持久化验证结果见 `docs/integration_report.json`）；
-- 前端版面审计：`node scripts/audit_frontend.mjs --base-url http://127.0.0.1:8011`（9 页 × 3 视口 + 4 组动态流程）；
+- 前端版面审计：`node scripts/audit_frontend.mjs --base-url http://127.0.0.1:8011`（9 页 × 3 视口 + 6 组动态流程，含双栏同步对照与 Future Work）；
 - 答辩演示脚本：`python scripts/demo_walkthrough.py --base-url http://127.0.0.1:8011`。

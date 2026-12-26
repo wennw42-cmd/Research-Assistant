@@ -213,8 +213,45 @@ async function dynamicAudit(browser, papers, sharedPageOptions = {}) {
     await record('version-compare', '/#library', { skipped: true });
   }
 
+  // 中英双栏同步对照（真实 reader 数据）
+  await gotoWithRetry(page, `${baseUrl}/#reader`, { waitUntil: 'networkidle' });
+  if (papers.length) {
+    await page.waitForFunction(
+      () => document.querySelectorAll('#readerPaper option').length > 0,
+      null,
+      { timeout: 15000 },
+    ).catch(() => {});
+    await page.waitForSelector('#readerCompareToggle', { timeout: 10000 });
+    await page.click('#readerCompareToggle');
+    await page.waitForSelector('#readerCompare:not([hidden])', { timeout: 10000 });
+    await page.waitForSelector('#readerCompareEnInner [data-pid]', { timeout: 15000 }).catch(() => {});
+    const sync = await page.evaluate(async () => {
+      const left = document.querySelector('#readerCompareEn');
+      const right = document.querySelector('#readerCompareZh');
+      if (!left || !right) return { ok: false, reason: 'missing panes' };
+      left.scrollTop = 420;
+      left.dispatchEvent(new Event('scroll'));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const rightAfterLeft = right.scrollTop;
+      right.scrollTop = 620;
+      right.dispatchEvent(new Event('scroll'));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const leftAfterRight = left.scrollTop;
+      const leader = (document.querySelector('#readerCompareLeader')?.textContent || '');
+      return {
+        ok: rightAfterLeft > 0 && leftAfterRight > 0 && leader.includes('中文译文'),
+        reason: `right=${rightAfterLeft}, left=${leftAfterRight}, leader=${leader}`,
+      };
+    });
+    if (!sync.ok) errors.push(`bilingual-compare-sync: ${sync.reason}`);
+    await record('bilingual-compare-sync', '/#reader');
+    await page.click('#readerCompareToggle');
+  } else {
+    await record('bilingual-compare-sync', '/#reader', { skipped: true });
+  }
+
   // 引用图谱（含移动端横向平移画布）
-  await gotoWithRetry(page, `${baseUrl}/#graph`, { waitUntil: 'networkidle' });
+  await gotoWithRetry(page, `${baseUrl}/#graph`, { waitUntil: 'domcontentloaded' });
   if (papers.length >= 2) {
     await page.click('#graphBuild');
     try { await page.waitForSelector('#graphSvg .graph-node', { timeout: 12000 }); } catch { /* 无节点仍检查版面 */ }
@@ -234,7 +271,7 @@ async function dynamicAudit(browser, papers, sharedPageOptions = {}) {
   }
 
   // CSV → Matplotlib 预览 + TikZ
-  await gotoWithRetry(page, `${baseUrl}/#writing`, { waitUntil: 'networkidle' });
+  await gotoWithRetry(page, `${baseUrl}/#writing`, { waitUntil: 'domcontentloaded' });
   await page.setInputFiles('#chartFile', {
     name: 'memory.csv',
     mimeType: 'text/csv',
@@ -335,7 +372,7 @@ async function main() {
     generated_at: new Date().toISOString(),
     viewports: VIEWPORTS.map(([name, size]) => ({ name, ...size })),
     pages: pages.map(([name, pathname]) => ({ name, path: pathname })),
-    dynamic_flows: ['version-compare', 'citation-graph', 'citation-future-work', 'csv-chart', 'agent-stream-anchor'],
+    dynamic_flows: ['version-compare', 'bilingual-compare-sync', 'citation-graph', 'citation-future-work', 'csv-chart', 'agent-stream-anchor'],
     checks: [
       'document horizontal overflow', 'element overflow', 'accessible names',
       '32px hit areas', '10.5px minimum text', 'active mobile nav visibility',

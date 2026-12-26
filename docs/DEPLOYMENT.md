@@ -6,7 +6,7 @@
 
 - 一条命令启动完整前后端与 Agent 服务；
 - 默认 `mock` 模式无需 Key 即可离线运行；
-- 通过 `.env` 或环境变量接入 DeepSeek、Qwen-VL、Embedding；
+- 通过 `.env` 或环境变量接入 DeepSeek、Qwen-VL、Embedding 与 Rerank；
 - 文献、SQLite 与生成资源使用 Docker 命名卷持久化；
 - 默认免登录；需要限制访问时可选 Basic Auth；
 - `/health` 可用于容器健康检查和外部探测。
@@ -84,6 +84,9 @@ VISION_API_KEY=***
 EMBEDDING_MODEL=qwen3.7-text-embedding
 EMBEDDING_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 EMBEDDING_API_KEY=***
+
+RERANK_MODEL=qwen3-rerank
+RERANK_BACKEND=auto
 
 VECTOR_STORE=memory
 OCR_LANG=chi_sim+eng

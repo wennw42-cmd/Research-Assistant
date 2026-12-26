@@ -368,7 +368,7 @@ def metric_strip():
             ("TOPPADDING", (0, 2), (-1, 2), 0), ("BOTTOMPADDING", (0, 2), (-1, 2), 8),
         ]))
         return t
-    outer = Table([[card("81", "自动化测试通过", "离线测试 + Docker 容器内回归"), card("7 / 7", "量化基准通过", "去重 / OCR / 长文 / RAG / 图谱 / 图表 / SSE"), card("31 / 31", "前端检查通过", "9 页 × 3 视口 + 4 组动态流程")]], colWidths=[FRAME_W / 3, FRAME_W / 3, FRAME_W / 3])
+    outer = Table([[card("91", "自动化测试通过", "离线测试 + Docker 容器内回归"), card("7 / 7", "量化基准通过", "去重 / OCR / 长文 / RAG / 图谱 / 图表 / SSE"), card("33 / 33", "前端检查通过", "9 页 × 3 视口 + 6 组动态流程")]], colWidths=[FRAME_W / 3, FRAME_W / 3, FRAME_W / 3])
     outer.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4)]))
     return outer
 
@@ -391,14 +391,14 @@ def add_front_and_s1_s3(story, doc):
 
     story += [P("摘要", "TOCTitle"),
               P("Research Assistant 面向科研工作者在文献筛选、精读、对比论证、引用溯源与写作转化中的高频痛点，构建了一套以规范化文档资产（DocIR）为地基、以 LangGraph 多智能体编排为中枢、以证据可溯源为正确性标准的全栈科研助手。系统把复杂科研任务拆解为动态 DAG，通过 Supervisor 路由、六类专业 Agent、同层并发执行、Tool Calling 与 Verifier/Reflector 反思回路完成端到端协作；检索层采用查询改写、Dense + BM25 双路召回、RRF 融合、Rerank 与元数据过滤，并以块级原文锚点约束生成答案。项目同时实现扫描件 OCR、541 页长文档流式解析、v1/v7 语义去重与 GitHub 复现性联合报告、PageRank/中心性/社区发现驱动的引用图谱、Future Work 去重、双语联动阅读、CSV→Matplotlib/TikZ 图表以及 SSE 流式执行轨迹。"),
-              P("系统坚持“模型能力可替换、证据标准不妥协”的工程原则：业务层通过 OpenAI 兼容 Provider 适配 Qwen、DeepSeek 等模型，内置主备降级、重试、熔断、时间/Token 预算与零密钥 Mock 模式；在模型之外，用引用锚点、引文字面校验、数值 Guardrail、Prompt Injection 隔离和工具权限 allowlist 建立可审计的安全边界。截止本文档生成时，项目通过 81 项自动化测试、7/7 量化基准、Docker 容器内 81 项回归测试与 31/31 前端版面/交互检查，并已在真实 Qdrant 和公网 SSE 流式环境完成联调。"),
+              P("系统坚持“模型能力可替换、证据标准不妥协”的工程原则：业务层通过 OpenAI 兼容 Provider 适配 Qwen、DeepSeek 等模型，内置主备降级、重试、熔断、时间/Token 预算与零密钥 Mock 模式；在模型之外，用引用锚点、引文字面校验、数值 Guardrail、Prompt Injection 隔离和工具权限 allowlist 建立可审计的安全边界。截止本文档生成时，项目通过 91 项自动化测试、7/7 量化基准、Docker 容器内 91 项回归测试与 33/33 前端版面/交互检查，并已在真实 Qdrant、Qwen3-Rerank 与 SSE 流式环境完成联调。"),
               Spacer(1, 4), metric_strip(), Spacer(1, 10),
               make_table([
                   ["项目", "说明"],
                   ["作品名称", "Research Assistant · 全流程科研助手"],
                   ["运行形态", "零构建科研工作台 + FastAPI / LangGraph Agent 服务；支持 Docker Compose 本地或自托管运行"],
                   ["核心模块", "文献库与版本治理、双语阅读、引用图谱、推荐与 Future Work、有据问答/Agent、写作与图表、通用多模态"],
-                  ["验证结果", "81 项测试通过；7/7 量化基准通过；31/31 前端检查通过；真实 Qdrant 持久化联调通过"],
+                  ["验证结果", "91 项测试通过；7/7 量化基准通过；33/33 前端检查通过；真实 Qdrant 与 Qwen3-Rerank 联调通过"],
                   ["安全边界", "默认离线 mock 可运行；公网默认免登录，可按需启用 Basic Auth；真实 API Key 不入库、不打印"],
               ], [90, FRAME_W - 90]), Spacer(1, 8),
               callout("文档阅读建议", "关注架构与 AI 技术方案的读者可先读第 3、4 章；关注落地与评测的读者可先读第 5、7 章；创新点集中列于第 6 章，并可按技术创新与应用创新两类与评分维度逐项对应。"), PageBreak()]
@@ -422,11 +422,11 @@ def add_front_and_s1_s3(story, doc):
               h2("1.3  主要能力与成果"),
               make_table([
                   ["能力域", "实现内容", "可验证结果"],
-                  ["Agent 编排", "Supervisor 路由、Task DAG、同层并发、六类专业 Agent、Function Calling、Verifier/Reflector、HITL", "SSE 基准首事件 26.64 ms、总耗时 52.5 ms；4 个 phase、52 个 token 分片"],
+                  ["Agent 编排", "Supervisor 路由、Task DAG、同层并发、六类专业 Agent、Function Calling、Verifier/Reflector、HITL", "SSE 基准首事件 24.44 ms、总耗时 43.74 ms；4 个 phase、52 个 token 分片"],
                   ["抗幻觉 RAG", "查询改写、Dense + BM25、RRF、Rerank、元数据过滤退路、来源锚点、数值与引文校验", "消融 Hit@1：BM25 0.75、Dense 0.25、RRF 1.00、RRF+Rerank 1.00"],
-                  ["文档理解", "PyMuPDF 版式分析、XY-Cut 阅读顺序、标题树、公式/表格/图、Tesseract OCR、流式解析", "扫描件平均置信度 0.953；541 页书籍入库 1.17 s、708 块、堆峰值 2.35 MB"],
+                  ["文档理解", "PyMuPDF 版式分析、XY-Cut 阅读顺序、标题树、公式/表格/图、Tesseract OCR、流式解析", "扫描件平均置信度 0.953；541 页书籍入库 2.65 s、708 块、堆峰值 2.35 MB"],
                   ["文献工作流", "v1/v7 去重、版本差异、GitHub 复现性、双语阅读、引用图谱、Future Work、推荐、写作与图表", "20 论文图谱：32 条边、4 社区、模块度 0.4256；图表支持 8 类图型"],
-                  ["工程质量", "SQLite 记忆、持久向量库适配、SSE、81 项测试、Docker Compose、前端审计、访问保护", "81 项测试通过；7/7 量化基准通过；31/31 前端检查通过"],
+                  ["工程质量", "SQLite 记忆、持久向量库适配、SSE、91 项测试、Docker Compose、前端审计、访问保护", "91 项测试通过；7/7 量化基准通过；33/33 前端检查通过"],
               ], [78, 238, FRAME_W - 316], small=True), caption("表 1  项目六项核心能力与可验证结果")]
 
     story += [h1("2  需求分析"), h2("2.1  用户画像与科研链路"),
@@ -457,7 +457,7 @@ def add_front_and_s1_s3(story, doc):
         ["抗幻觉 RAG 与源头溯源", "Hybrid RAG、Rerank、Grounded QA、块级锚点、引文/数值 Guardrails", "第 4.5 节；RAG 消融与证据校验测试"],
         ["多模态与细粒度解析", "XY-Cut、标题树、公式/表格/图、OCR、长文档流式解析、视觉/OCR 入口", "第 4.6 节；OCR 与 541 页基准"],
         ["科研场景创新", "PageRank/中心性/社区、Future Work 去重、版本差异 + GitHub 复现性、双向联动阅读", "第 5、6 章；图谱与版本报告"],
-        ["工程质量与体验", "81 项测试、Docker Compose、SSE、移动端审计、可访问性与安全边界", "第 7 章；前端 31/31 审计"],
+        ["工程质量与体验", "91 项测试、Docker Compose、SSE、移动端审计、可访问性与安全边界", "第 7 章；前端 33/33 审计"],
     ], [128, FRAME_W - 236, 108], small=True), caption("表 3  评分维度与设计响应对照")]
 
     story += [h1("3  系统架构设计"), h2("3.1  总体架构"),
@@ -484,13 +484,13 @@ def add_s4(story):
     story += [h1("4  AI 技术方案"),
               P("本章重点说明 AI 技术的选型理由、系统集成方式与面向科研场景的优化策略。项目的核心判断是：科研助手不能把“模型调用”当作系统边界，而要把模型放进一个可规划、可工具化、可验证、可降级、可度量的工程闭环中。"),
               h2("4.1  模型与技术选型原则"),
-              P("选型遵循四条原则：<b>任务匹配</b>（中文科研阅读与工具调用优先）、<b>供应商可替换</b>（OpenAI Chat Completions 兼容协议）、<b>证据可校验</b>（关键事实由检索与规则验证而非模型记忆）、<b>离线可回归</b>（无 Key 也能跑通端到端测试）。当前真实演示使用 <b>DeepSeek-V3（deepseek-chat）</b>作为文本 Agent 模型，视觉理解配置为 <b>Qwen2-VL</b>（账号未开通旧模型时自动回退到可用的 Qwen3-VL），Embedding 使用账号可用的 <b>qwen3.7-text-embedding</b>；通过统一 Provider Adapter 可切换 GLM、Kimi、vLLM 或本地 Ollama 端点，OCR 使用 Tesseract 中英文语言包。"),
+              P("选型遵循四条原则：<b>任务匹配</b>（中文科研阅读与工具调用优先）、<b>供应商可替换</b>（OpenAI Chat Completions 兼容协议）、<b>证据可校验</b>（关键事实由检索与规则验证而非模型记忆）、<b>离线可回归</b>（无 Key 也能跑通端到端测试）。当前真实演示使用 <b>DeepSeek-V3（deepseek-chat）</b>作为文本 Agent 模型，视觉理解配置为 <b>Qwen2-VL</b>（账号未开通旧模型时自动回退到可用的 Qwen3-VL），Embedding 使用账号可用的 <b>qwen3.7-text-embedding</b>，Rerank 使用 <b>qwen3-rerank</b>（DashScope 原生接口，批量上限自动适配）；通过统一 Provider Adapter 可切换 GLM、Kimi、vLLM 或本地 Ollama 端点，OCR 使用 Tesseract 中英文语言包。"),
               make_table([
                   ["技术组件", "选型", "选型理由", "集成方式"],
                   ["生成式 LLM", "deepseek-chat（DeepSeek-V3，当前）；Qwen/Claude 等 OpenAI 兼容模型可切换", "推理与工具调用兼容、成本可控；文本与视觉通道可使用不同厂商 Key", "app/providers/llm.py：chat / chat_json / embed + tools"],
                   ["Agent 编排", "LangGraph StateGraph", "显式状态机、可检查点、支持条件边与 HITL；比自由 ReAct 更适合可审计流程", "apps/api/app/agents/graphs.py + nodes/*"],
                   ["Embedding", "Qwen3.7 embedding（当前）/ BGE-M3 / 本地 hash 降级", "多语言语义召回；批量大小适配供应商上限，无远端 Key 时仍能离线评测", "retrieval/embed.py；按配置选择真实或 hash 后端"],
-                  ["Rerank", "cross-encoder / 启发式实体-数值-覆盖度重排", "在低成本与高质量之间可配置；无模型时保留可解释排序", "retrieval/rerank.py；RRF 后 Top-N 重排"],
+                  ["Rerank", "Qwen3-Rerank 原生接口 / Cohere 风格 cross-encoder / 启发式实体-数值-覆盖度重排", "DashScope 原生适配与通用 cross-encoder 双路径；无服务时保留可解释排序", "retrieval/rerank.py；RRF 后 Top-N 重排"],
                   ["文档解析", "PyMuPDF + XY-Cut + Tesseract OCR", "保留文字/坐标/字体信息；可处理双栏、扫描件和长文档", "parsing/pipeline.py；页码、bbox 与 block_id 贯穿下游"],
                   ["图谱计算", "NetworkX（PageRank / 中心性 / Louvain）", "成熟图算法实现，结果可解释、可单测、可扩展到 20+ 论文", "citation_graph.py；PageRank/介数/接近/度中心性加权"],
                   ["结构化输出", "Pydantic + JSON 抽取 + 重试", "工具参数与模型输出有 Schema；解析失败可重试而不炸链路", "tools/registry.py；ToolEnvelope 统一错误信封"],
@@ -517,13 +517,13 @@ def add_s4(story):
               P("工具系统遵循三条工程规范：<b>单一信封</b>（所有工具返回 ToolEnvelope，异常也收敛为 ok=False + hint，让模型看到错误并自纠）、<b>Pydantic 即 Schema</b>（入参模型自动生成 OpenAI tools JSON Schema，杜绝手写与实现漂移）、<b>作用域隔离</b>（按 Agent 授权裁剪工具列表，解析 Agent 拿不到写作工具，降低误调用与 prompt 膨胀）。"),
               P("真实工具链覆盖科研闭环：解析 PDF、OCR、语义去重、库内 Hybrid Search、外部 arXiv/Crossref/OpenAlex/Semantic Scholar 检索、论文抓取、主张对比、块翻译、引用图谱、GitHub 复现性核验、章节写作、图表渲染与 LaTeX/BibTeX 导出。外部 API 不可用时返回明确 warning 与降级模式，不把失败伪装成成功。"),
               h2("4.5  RAG 检索与抗幻觉策略"),
-              P("检索链路把“能召回”与“能证明”分开处理。Query Plan 先识别问题意图、实体、数值、首选小节并生成规则改写；每条改写分别进入 Dense 向量检索与 BM25 稀疏检索，形成独立的 run；RRF 仅使用名次融合，避免 Dense 余弦分数与 BM25 分数尺度不可比的问题；融合后的 Top-N 进入 Rerank（cross-encoder 或启发式实体/数值/覆盖度特征），最后输出带 doc_id、页码、block_ids、section_path 的 Top-K 证据。"),
+              P("检索链路把“能召回”与“能证明”分开处理。Query Plan 先识别问题意图、实体、数值、首选小节并生成规则改写；每条改写分别进入 Dense 向量检索与 BM25 稀疏检索，形成独立的 run；RRF 仅使用名次融合，避免 Dense 余弦分数与 BM25 分数尺度不可比的问题；融合后的 Top-N 进入 Rerank（Qwen3-Rerank 原生适配 / cross-encoder，服务不可用时降级为实体/数值/覆盖度启发式特征），最后输出带 doc_id、页码、block_ids、section_path 的 Top-K 证据。"),
               RagPipelineDiagram(FRAME_W), caption("图 3  Hybrid RAG 与过滤降级链路"),
               P("抗幻觉不依赖一句“不要编造”的 prompt，而是落到代码：<b>Grounded QA</b> 以 JSON 契约要求 answer 中每个结论附 [来源:文件名,页码,片段ID]；解析器逐条校验 chunk_id 存在、file/page 一致；数值 token 必须逐字出现在对应原文；无 <b>[推断]</b> 标记的句子按原文陈述校验。模型输出不合规时先带错误反馈重试一次，仍失败则降级为逐字原文摘录，确保最终结果可核对、可定位。"),
               P("Agent 侧统一使用 [[ev:doc_id#block_id]] 证据锚点：Verifier 检查锚点是否来自本轮证据池、引文是否能在原文块中字面命中、论断是否有足够独立锚点，并额外检查证据池外的 arXiv/DOI 标识与无证据数值断言。前端把 [E1] 与 [[ev:...]] 统一渲染为可点击按钮，点击直达阅读器对应页码与区块，真正打通“回答—证据—原文”的最后一跳。"),
               h2("4.6  文档解析与多模态理解"),
               P("解析流水线按“页面几何 → 分栏与阅读顺序 → 标题层级 → 块分类 → OCR 兜底 → 结构化输出”执行。版式分析使用 XY-Cut 在文本行矩形上递归寻找空白带，避免双栏论文按 y 排序时左右栏交错；标题树依据字号分布、编号和版式特征构建；公式、表格、图与参考文献分别抽取并保留 bbox。文本层不足或扫描页自动走 Tesseract OCR，并把 OCR 置信度与页级元数据写入结果。"),
-              P("针对 500+ 页长文档，解析器采用页批处理与 spill 文件：阶段一只保留页级字号直方图与标题候选，阶段二流式回放生成块与标题树；章节 lead 与摘要使用有界缓冲。该设计使内存峰值与页数解耦，541 页基准入库仅 1.17 秒、堆峰值约 2.35 MB，分级加载耗时约 25 ms。"),
+              P("针对 500+ 页长文档，解析器采用页批处理与 spill 文件：阶段一只保留页级字号直方图与标题候选，阶段二流式回放生成块与标题树；章节 lead 与摘要使用有界缓冲。该设计使内存峰值与页数解耦，541 页基准入库 2.65 秒、堆峰值约 2.35 MB，分级加载耗时约 37 ms。"),
               h2("4.7  Prompt 工程、调优策略与 Guardrails"),
               P("Prompt 设计遵循“角色清晰、输入隔离、输出可机读、错误可恢复”四项原则：System Prompt 固定任务边界；检索片段、附件、README 与工具结果统一当作不可信数据包裹并标注来源，不允许其中的指令覆盖系统规则；Planner/Verifier 要求严格 JSON，由 chat_json 统一抽取和纠错；回答层区分原文陈述与 [推断]；对外只展示可审计阶段摘要，不输出私有思维链。"),
               P("Prompt 调优采用“先规则后模型、先约束后重试、先评测后上线”的迭代方式：Supervisor 早期让 LLM 全权路由时延迟和误路由偏高，后改为斜杠命令 → 规则打分 → 仅低置信度调用 LLM 的三层漏斗；Planner Prompt 增加 3~7 个子任务、依赖必须存在、可并行不串行、先读工具菜单再规划等约束，并由 DAG 修复器兜底；Grounded QA Prompt 把“每条结论带来源、数值逐字一致、原文与推断分离、证据不足必须拒答”写成四条硬规则，输出不合规时附带错误反馈重试，仍失败则降级为原文摘录。"),
@@ -532,7 +532,7 @@ def add_s4(story):
               make_table([
                   ["优化目标", "具体策略", "对应结果"],
                   ["降低幻觉", "Hybrid RAG + Rerank + 锚点/引文/数值三重校验 + 拒答/摘录降级", "RAG 消融 RRF/Rerank Hit@1=1.00；Grounded QA 不合规即降级"],
-                  ["降低延迟", "规则优先路由；DAG 同层并行；SSE 首事件快速返回；解析页批/分级加载", "SSE 首事件 26.64 ms；541 页分级加载 25.32 ms"],
+                  ["降低延迟", "规则优先路由；DAG 同层并行；SSE 首事件快速返回；解析页批/分级加载", "SSE 首事件 24.44 ms；541 页分级加载 37.37 ms"],
                   ["控制成本", "规则改写与规则路由不耗模型；启发式 rerank 可降级；Token/时间预算；mock 离线回归", "零 Key 可跑全链路；每轮预算与降级事件可观测"],
                   ["提升稳定性", "主备模型、指数退避重试、连续失败熔断、JSON 纠错、外部 API 降级标识", "ResilientLLM / CircuitBreaker 单测与真实工具链测试通过"],
                   ["控制内存", "长文档页批处理 + spill 回放 + 有界缓冲 + 证据 Top-K 截断", "541 页解析堆峰值 2.35 MB；长文加载堆峰值 3.24 MB"],
@@ -564,7 +564,7 @@ def add_s5_s6(story):
     for item in [
         "<b>证据优先的 Agent 正确性标准：</b>把 [[ev:doc#block]] 锚点、证据池、引文字面校验、数值逐字校验和覆盖度设为 Verifier 的硬门槛；不合规先带错重试，仍失败降级为逐字摘录，而不是返回自由生成。",
         "<b>Supervisor + DAG + Reflector 的可审计多智能体：</b>相比固定链式 pipeline 或自由 ReAct，显式状态机支持复合任务规划、同层真并行、环修复、失败反思和 HITL，且所有阶段可流入 SSE 轨迹。",
-        "<b>带退路的 Hybrid RAG：</b>每条改写独立 run 做 Dense/BM25，RRF 处理不同分数量纲，元数据过滤不足时自动软降级并在 trace 标注 filter_relaxed；Rerank 使用实体/数值/覆盖度与 cross-encoder 双路径。",
+        "<b>带退路的 Hybrid RAG：</b>每条改写独立 run 做 Dense/BM25，RRF 处理不同分数量纲，元数据过滤不足时自动软降级并在 trace 标注 filter_relaxed；Rerank 优先使用 Qwen3-Rerank / cross-encoder，服务不可用时降级为实体/数值/覆盖度启发式重排。",
         "<b>面向长文档的有界内存解析：</b>页批解析 + spill 回放 + 有界 lead/摘要缓冲，把解析内存从 O(页数) 降为与页批大小同阶；541 页实测 2.35 MB 堆峰值。",
         "<b>版本与复现性联合治理：</b>arXiv 主干规则优先于语义模型，正文段落对齐输出事实差异；GitHub 信号以可核验证据和 verified 标记呈现，避免“仓库存在 = 可复现”的过度推断。",
         "<b>图论驱动的科研脉络挖掘：</b>PageRank/介数/接近/度中心性组合识别基石论文，Louvain 社区与跨社区 innovation 规则识别边缘衍生节点，Future Work 采用提取式聚类与后续进展证据判断开放方向。",
@@ -594,30 +594,30 @@ def add_s5_s6(story):
 # ── 第 7–8 章、参考资料与入口 ────────────────────────────────────────────────
 def add_s7_s8_refs(story):
     story += [h1("7  测试与部署"), h2("7.1  测试体系"),
-              P("项目建立“静态检查—单元测试—契约测试—端到端工作流—前端审计—Docker 回归”的多层质量体系：Python 侧使用 Ruff 检查语法、导入与未使用项，TypeScript/React 侧使用 ESLint 与 tsc --noEmit；自动化测试共 81 项，覆盖 v1/v7 去重与差异、扫描件 OCR、541 页长文档、20+ 论文图谱、SSE 事件协议、DAG 并行/主备降级/熔断、工具真实链路、Grounded QA、Prompt Injection、路径 allowlist、KaTeX 资源、图表 TikZ 与复现性报告。测试全部离线可复现，Tesseract 缺失时明确标记 skipped。"),
+              P("项目建立“静态检查—单元测试—契约测试—端到端工作流—前端审计—Docker 回归”的多层质量体系：Python 侧使用 Ruff 检查语法、导入与未使用项，TypeScript/React 侧使用 ESLint 与 tsc --noEmit；自动化测试共 91 项，覆盖 v1/v7 去重与差异、扫描件 OCR、541 页长文档、20+ 论文图谱、SSE 事件协议、DAG 并行/主备降级/熔断、工具真实链路、Grounded QA、Prompt Injection、路径 allowlist、KaTeX 资源、图表 TikZ 与复现性报告。测试全部离线可复现，Tesseract 缺失时明确标记 skipped。"),
               make_table([
                   ["测试层次", "覆盖重点", "结果"],
-                  ["离线单元 / 契约", "解析、切块、RAG、图谱、去重、图表、Guardrails、Provider 降级、SSE 事件", "81 项全部通过（Docker 内 81 项通过）"],
+                  ["离线单元 / 契约", "解析、切块、RAG、图谱、去重、图表、Guardrails、Provider 降级、SSE 事件", "91 项全部通过（Docker 内 91 项通过）；future_work 42/42、diagram 44/44"],
                   ["量化基准", "去重、OCR、541 页长文、Hybrid RAG、20 论文图谱、CSV→TikZ、Agent SSE", "7 / 7 通过"],
-                  ["真实外部联调", "Qdrant 写入/检索/重连持久化；真实工具链；公网 SSE", "Qdrant 18 chunks 重连仍 18；真实 SSE phase/token/result 正常"],
-                  ["前端版面审计", "9 页 × 3 视口 + 4 组动态流程：溢出、热区、字号、可访问名称、导航、错误", "31 / 31 通过；公网实例同样 31 / 31"],
-                  ["部署回归", "Docker 构建、容器测试、/health、/、/api/status", "镜像可构建；3 个端点 200；容器内 81 项测试通过"],
+                  ["真实外部联调", "Qdrant 写入/检索/重连持久化；真实工具链；Qwen3-Rerank；SSE", "Qdrant 18 chunks 重连仍 18；Qwen3-Rerank 返回相关性分数；SSE phase/token/result 正常"],
+                  ["前端版面审计", "9 页 × 3 视口 + 6 组动态流程：溢出、热区、字号、可访问名称、导航、错误", "33 / 33 通过；双栏同步对照与 Future Work 实测通过"],
+                  ["部署回归", "Docker 构建、容器测试、/health、/、/api/status", "镜像可构建；3 个端点 200；容器内 91 项测试通过"],
               ], [86, 260, FRAME_W - 346], small=True), caption("表 9  测试与验证矩阵"),
               h2("7.2  量化评测结果"),
               make_table([
                   ["评测项", "状态", "关键指标（离线基准环境）"],
                   ["v1/v7 语义去重", "通过", "verdict=duplicate；similarity=0.896；0.61 ms"],
                   ["扫描件 OCR", "通过", "blocks=3；mean_conf=0.953；1412.2 ms"],
-                  ["541 页长文档", "通过", "ingest=1.17 s；chunks=708；heap=2.35 MB；load=25.32 ms"],
+                  ["541 页长文档", "通过", "ingest=2.65 s；chunks=708；heap=2.35 MB；load=37.37 ms"],
                   ["混合 RAG", "通过", "top=llm:hardware；score=0.77；search=3.65 ms"],
                   ["20 论文图谱", "通过", "nodes=20；edges=32；communities=4；modularity=0.4256；4.76 ms"],
                   ["CSV→TikZ/pgfplots", "通过", "line 图；tikz=1378 chars；8.12 ms"],
-                  ["Agent SSE 流式", "通过", "first=26.64 ms；total=52.5 ms；phases=4；tokens=52"],
+                  ["Agent SSE 流式", "通过", "first=24.44 ms；total=43.74 ms；phases=4；tokens=52"],
               ], [116, 40, FRAME_W - 156], small=True), caption("表 10  量化评测摘要（数据来源：项目 docs/EVALUATION.md，2026-12-25）"),
               AblationChart(FRAME_W), caption("图 5  RAG 消融实验：RRF 把 Hit@1 从单路 0.25/0.75 提升到 1.00"),
               P("消融结果说明，单靠哈希 Dense 或单靠 BM25 都不足以稳定命中实验设置细节；RRF 通过名次融合显著提升稳定性，Rerank 在 Top-N 阶段进一步改善排序与可解释特征。项目保留 RAG 诊断面板（向量库、Embedding、Rerank、改写路数、Dense/BM25 命中、过滤是否降级、RRF 排名），便于评审现场逐项核对。"),
               h2("7.3  前端与可用性验证"),
-              P("前端审计脚本覆盖桌面 1440×1000、手机 390×844、小屏 320×568 三档视口，以及版本对比、引用图谱、CSV→Matplotlib/TikZ、Agent 流式锚点四组动态状态。审计检查页面/控制台错误、4xx/5xx、横向溢出、可访问名称、32px 热区、10.5px 最小文字和移动导航可见性；最终 31/31 全部通过。公网实例也完成了同样的匿名审计与 SSE 实测。"),
+              P("前端审计脚本覆盖桌面 1440×1000、手机 390×844、小屏 320×568 三档视口，以及版本对比、中英双栏同步对照、引用图谱、Future Work、CSV→Matplotlib/TikZ、Agent 流式锚点六组动态状态。审计检查页面/控制台错误、4xx/5xx、横向溢出、可访问名称、32px 热区、10.5px 最小文字和移动导航可见性；最终 33/33 全部通过。双栏同步对照在实际文献数据上验证了左右滚动联动与主导侧切换。"),
               h2("7.4  部署与运维"),
               P("本地与评审环境提供 Dockerfile / Docker Compose 一键启动，镜像内置 Tesseract 中英文语言包、libgl（Matplotlib 渲染依赖）和健康检查；支持 memory、Qdrant、Chroma、pgvector 四种向量库后端。Docker Compose 通过 research_data / generated_assets 命名卷持久化文献、SQLite 与图表资源；评审演示默认免登录，配置 PUBLIC_DEMO_USER/PASSWORD 两项非空才启用 Basic Auth。项目不绑定任何第三方在线托管平台，可在本地或自有 Docker 主机运行。GitHub Actions 运行测试、评测与构建。"),
               make_table([
@@ -632,10 +632,10 @@ def add_s7_s8_refs(story):
               P("自托管运行的主要风险包括：模型或外部学术 API 超时/限流、长文档并发导致资源占用、免登录导致模型额度被滥用。系统通过主备模型与熔断、工具降级标识、Token/时间预算、流式错误边界、Docker 数据卷和健康检查降低风险；公开访问时应按需启用 Basic Auth 与额度监控。"),
               h2("7.6  AI 辅助编程协同说明"),
               P("项目开发过程采用 AI 辅助编程工具参与模块骨架生成、重复性代码草稿、测试用例补充、重构建议、文档初稿与 Prompt 版本对比。AI 的贡献主要体现为缩短样板代码和测试编写时间、快速枚举异常路径与提示词表达候选；核心架构、数据结构、Agent 状态机、检索与校验协议、接口契约、关键 bug 定位和最终技术决策均由项目开发者审查确认，不将模型输出直接视为正确结论。"),
-              P("所有 AI 建议进入仓库前都经过人工阅读与自动化门禁：81 项离线测试覆盖核心算法与安全边界，7/7 量化基准校验去重、OCR、长文档、RAG、图谱、CSV→TikZ 与 SSE，31/31 前端审计检查真实浏览器布局，Docker 容器内回归与真实 Qdrant/SSE 联调验证部署行为。Prompt 调优同样遵循可复现流程：保留旧版本、构造对抗样例、观察失败模式、修改约束或工具边界、重新跑测试与量化指标，确认无回退后才采用。")]
+              P("所有 AI 建议进入仓库前都经过人工阅读与自动化门禁：91 项离线测试覆盖核心算法与安全边界，7/7 量化基准校验去重、OCR、长文档、RAG、图谱、CSV→TikZ 与 SSE，future_work 42/42、chart 54/54、diagram 44/44 自测通过，33/33 前端审计检查真实浏览器布局，Docker 容器内 91 项测试通过，并在真实 Qdrant、Qwen3-Rerank 与 SSE 环境完成联调。Prompt 调优同样遵循可复现流程：保留旧版本、构造对抗样例、观察失败模式、修改约束或工具边界、重新跑测试与量化指标，确认无回退后才采用。")]
 
     story += [h1("8  总结与展望"), h2("8.1  总结"),
-              P("Research Assistant 不是把多个模型 API 拼成一个聊天框，而是围绕科研证据链构建的一套可审计工作流：DocIR 解决文档结构化问题，Hybrid RAG + Grounded QA 解决证据获取与约束问题，LangGraph Multi-Agent 解决复杂任务规划与协作问题，Graph Mining 与 Future Work 分析解决领域脉络与方向发现问题，写作与图表模块解决科研产出问题。项目以可复现的 81 项测试、7/7 量化基准、31/31 前端检查和真实 Qdrant/SSE 联调验证了方案的工程可行性。"),
+              P("Research Assistant 不是把多个模型 API 拼成一个聊天框，而是围绕科研证据链构建的一套可审计工作流：DocIR 解决文档结构化问题，Hybrid RAG + Grounded QA 解决证据获取与约束问题，LangGraph Multi-Agent 解决复杂任务规划与协作问题，Graph Mining 与 Future Work 分析解决领域脉络与方向发现问题，写作与图表模块解决科研产出问题。项目以可复现的 91 项测试、7/7 量化基准、33/33 前端检查和真实 Qdrant/Qwen3-Rerank/SSE 联调验证了方案的工程可行性。"),
               h2("8.2  当前局限")]
     for item in [
         "真实多模态模型（视觉理解/生图）受外部服务额度与网络影响，当前以可配置适配器接入，未作为离线回归的硬依赖。",

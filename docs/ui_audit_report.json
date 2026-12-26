@@ -1,6 +1,7 @@
 {
   "base_url": "http://127.0.0.1:8011",
-  "generated_at": "2026-12-24T14:07:27.833Z",
+  "authenticated": false,
+  "generated_at": "2026-12-26T05:38:25.188Z",
   "viewports": [
     {
       "name": "desktop",
@@ -58,7 +59,9 @@
   ],
   "dynamic_flows": [
     "version-compare",
+    "bilingual-compare-sync",
     "citation-graph",
+    "citation-future-work",
     "csv-chart",
     "agent-stream-anchor"
   ],
@@ -73,9 +76,9 @@
     "mobile dynamic workflow states"
   ],
   "static_checks": 27,
-  "dynamic_checks": 4,
-  "total_checks": 31,
-  "passed": 31,
+  "dynamic_checks": 6,
+  "total_checks": 33,
+  "passed": 33,
   "failed": 0,
   "results": [
     {
@@ -531,7 +534,41 @@
     },
     {
       "viewport": "mobile-dynamic",
+      "page": "bilingual-compare-sync",
+      "path": "/#reader",
+      "skipped": false,
+      "issueCount": 0,
+      "errors": [],
+      "viewportWidth": 390,
+      "documentScrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflow": [],
+      "smallTargets": [],
+      "unlabeled": [],
+      "tinyText": [],
+      "activeNavHidden": false,
+      "inlineCitationCount": 0
+    },
+    {
+      "viewport": "mobile-dynamic",
       "page": "citation-graph",
+      "path": "/#graph",
+      "skipped": false,
+      "issueCount": 0,
+      "errors": [],
+      "viewportWidth": 390,
+      "documentScrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflow": [],
+      "smallTargets": [],
+      "unlabeled": [],
+      "tinyText": [],
+      "activeNavHidden": false,
+      "inlineCitationCount": 0
+    },
+    {
+      "viewport": "mobile-dynamic",
+      "page": "citation-future-work",
       "path": "/#graph",
       "skipped": false,
       "issueCount": 0,

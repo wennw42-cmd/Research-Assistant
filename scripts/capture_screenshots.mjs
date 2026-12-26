@@ -189,6 +189,20 @@ async function main() {
   await mobileSnap('11-mobile-writing-chart.png');
   await mobile.close();
 
+  // 12 中英双栏同步对照（真实 reader 数据）
+  const compare = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
+  compare.on('pageerror', (e) => errors.push('compare pageerror: ' + e.message));
+  compare.on('console', (msg) => { if (msg.type() === 'error') errors.push('compare console: ' + msg.text()); });
+  await compare.goto(`${baseUrl}/?paper=${encodeURIComponent(papers[0].id)}#reader`, { waitUntil: 'domcontentloaded' });
+  await compare.waitForSelector('#readerBlocks .reader-paragraph, #readerBlocks .reader-formula', { timeout: 20000 });
+  await compare.click('#readerCompareToggle');
+  await compare.waitForSelector('#readerCompare:not([hidden]) .compare-block', { timeout: 20000 });
+  await compare.waitForTimeout(600);
+  const compareFile = path.join(outDir, '12-bilingual-compare.png');
+  await compare.screenshot({ path: compareFile, fullPage: false });
+  shots.push(compareFile);
+  await compare.close();
+
   await browser.close();
   const report = { base_url: baseUrl, generated_at: new Date().toISOString(), screenshots: shots, errors };
   await writeFile(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2), 'utf8');

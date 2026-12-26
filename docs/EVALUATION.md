@@ -1,23 +1,23 @@
 # Research Assistant · 量化评测报告
 
-> 生成时间：`2026-12-25T13:31:37`
+> 生成时间：`2026-12-26T13:53:36`
 > 环境：Python `3.14.7` · `Windows-11-10.0.26300-SP0`
 
 **基准总览：7 通过 / 0 失败 / 0 跳过**
-**自动化测试：已收集 81 项**
+**自动化测试：已收集 91 项**
 
 ## 核心指标
 
 | 评测项 | 状态 | 关键指标 |
 |---|---|---|
-| v1/v7 语义去重 | `pass` | verdict=duplicate · similarity=0.896 · 0.61 ms |
-| 扫描件 OCR | `pass` | blocks=3 · mean_conf=0.953 · 1412.2 ms |
-| 541 页长文档 | `pass` | ingest=1.17 s · heap=2.35 MB · chunks=708 · load=25.32 ms |
-| 混合 RAG | `pass` | top=llm:hardware · score=0.77 · 3.65 ms |
+| v1/v7 语义去重 | `pass` | verdict=duplicate · similarity=0.896 · 4.03 ms |
+| 扫描件 OCR | `pass` | blocks=3 · mean_conf=0.953 · 4250.86 ms |
+| 541 页长文档 | `pass` | ingest=2.55 s · heap=2.35 MB · chunks=708 · load=42.74 ms |
+| 混合 RAG | `pass` | top=llm:hardware · score=0.77 · 3.73 ms |
 | RAG 消融 Hit@1 | `info` | bm25_only=0.75 · dense_only_hash=0.25 · rrf_only=1 · rrf_rerank=1 |
-| 20 论文图谱 | `pass` | nodes=20 · edges=32 · communities=4 · 4.76 ms |
-| CSV→TikZ/pgfplots | `pass` | type=line · chars=1378 · 8.12 ms |
-| Agent SSE 流式 | `pass` | first=26.64 ms · total=52.5 ms · phases=4 · tokens=52 |
+| 20 论文图谱 | `pass` | nodes=20 · edges=32 · communities=4 · 13.31 ms |
+| CSV→TikZ/pgfplots | `pass` | type=line · chars=1378 · 13.29 ms |
+| Agent SSE 流式 | `pass` | first=188.23 ms · total=222.57 ms · phases=4 · tokens=52 |
 
 ## 详细数据
 
@@ -25,14 +25,14 @@
 {
   "chart_tikz": {
     "status": "pass",
-    "elapsed_ms": 8.12,
+    "elapsed_ms": 13.29,
     "chart_type": "line",
     "tikz_chars": 1378
   },
   "rag_hybrid": {
     "status": "pass",
-    "build_ms": 3.27,
-    "search_ms": 3.65,
+    "build_ms": 3.31,
+    "search_ms": 3.73,
     "top_id": "llm:hardware",
     "top_doc": "doc_llm_ft",
     "top_score": 0.77,
@@ -63,7 +63,7 @@
         "hit_at_1": 0.25,
         "hits": 1,
         "total": 4,
-        "avg_ms": 0.76,
+        "avg_ms": 0.77,
         "top_chunks": [
           "vit:setup",
           "vit:results",
@@ -75,7 +75,7 @@
         "hit_at_1": 1.0,
         "hits": 4,
         "total": 4,
-        "avg_ms": 1.2,
+        "avg_ms": 1.82,
         "top_chunks": [
           "llm:setup",
           "vit:results",
@@ -87,7 +87,7 @@
         "hit_at_1": 1.0,
         "hits": 4,
         "total": 4,
-        "avg_ms": 1.23,
+        "avg_ms": 2.68,
         "top_chunks": [
           "llm:setup",
           "vit:results",
@@ -99,7 +99,7 @@
   },
   "dedup_v1_v7": {
     "status": "pass",
-    "elapsed_ms": 0.61,
+    "elapsed_ms": 4.03,
     "verdict": "duplicate",
     "similarity": 0.8964,
     "engine": {
@@ -109,7 +109,7 @@
   },
   "graph_20_papers": {
     "status": "pass",
-    "elapsed_ms": 4.76,
+    "elapsed_ms": 13.31,
     "nodes": 20,
     "edges": 32,
     "communities": 4,
@@ -122,8 +122,8 @@
   },
   "agent_stream": {
     "status": "pass",
-    "first_event_ms": 26.64,
-    "total_ms": 52.5,
+    "first_event_ms": 188.23,
+    "total_ms": 222.57,
     "phases": 4,
     "token_chunks": 52,
     "has_usage": true,
@@ -131,7 +131,7 @@
   },
   "ocr_scan": {
     "status": "pass",
-    "elapsed_ms": 1412.2,
+    "elapsed_ms": 4250.86,
     "peak_alloc_mb": 2.57,
     "blocks": 3,
     "mean_confidence": 0.953,
@@ -141,12 +141,12 @@
   "long_document_541": {
     "status": "pass",
     "pages": 541,
-    "ingest_seconds": 1.17,
+    "ingest_seconds": 2.55,
     "chunks": 708,
     "peak_alloc_mb": 2.35,
-    "peak_rss_mb": 233.33,
+    "peak_rss_mb": 234.37,
     "memory_limit_ok": true,
-    "tiered_load_ms": 25.32,
+    "tiered_load_ms": 42.74,
     "loaded_tokens": 2383,
     "loaded_items": 19,
     "target_hit": true,
