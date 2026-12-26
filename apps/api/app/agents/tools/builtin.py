@@ -732,7 +732,7 @@ AGENT_SCOPES: dict[str, tuple[str, ...]] = {
     "rag": ("m2", "shared"),
     "translation": ("m3", "shared"),
     "graph": ("m5", "shared"),
-    "writing": ("m6", "shared"),
+    "writing": ("m6",),
 }
 
 

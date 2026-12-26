@@ -36,11 +36,13 @@ def _apply_update(t: SubTask, update: dict[str, Any], results: dict[str, Any],
     trace_delta += list(update.get("trace") or [])
     answer = str(update.get("answer") or "")
     t.status = "done"
-    answers.append(f"### {t.id} {t.title}\n{answer}")
+    # writing 的正文本身已有 Markdown 标题；内部任务编号只用于非正文产物。
+    rendered = answer if t.agent == "writing" else f"### {t.id} {t.title}\n{answer}"
+    answers.append(rendered)
     results[t.id] = {
         "title": t.title,
         "agent": t.agent,
-        "answer": short(answer, 600),
+        "answer": short(answer, 1200),
         "cited": [e.get("doc_id", "") + "#" + e.get("block_id", "") for e in added],
         "latency_ms": 0,
     }

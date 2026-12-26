@@ -65,8 +65,8 @@ class Settings(BaseSettings):
     AGENT_HITL: bool = False           # 是否在 executor 前中断等待人工确认
     RETRIEVAL_TOP_K: int = 6
     AGENT_MAX_PARALLEL: int = 4       # 同一 DAG 层最多并行执行的子任务数
-    AGENT_MAX_WALL_SECONDS: int = 120 # 单轮总时限；0=不限
-    AGENT_MAX_TOKENS: int = 120000    # 单轮 Token 预算；0=不限
+    AGENT_MAX_WALL_SECONDS: int = 180 # 单轮总时限；0=不限
+    AGENT_MAX_TOKENS: int = 240000    # 单轮 Token 预算；0=不限
     TOOL_FILE_ROOTS: str = ""          # 工具可读文件根目录（os.pathsep 分隔；空=当前目录+文献库）
 
     # ── 存储 ──

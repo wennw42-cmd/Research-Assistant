@@ -95,7 +95,7 @@ python scripts/import_official_pdfs.py \
 | 文档解析 | 单/双栏 PDF、标题树、公式/表格/图片区块、扫描件 OCR、541 页长文档流式解析 |
 | 文献工作流 | 文献库、语义去重与 v1/v7 版本差异 + GitHub 复现性联合报告、KaTeX 公式排版双语阅读器、中英双栏同步对照、引用图谱、综述与 Future Work、推荐、写作与 CSV→Matplotlib/TikZ 图表 |
 | 模型能力 | 学术翻译、通用问答、图片理解、文生图、语音交互（浏览器 Web Speech API） |
-| 可复现性 | 91 项离线测试、Ruff + ESLint 静态检查、Docker 镜像（内置 Tesseract 中英文语言包）、Docker Compose 本地/自托管运行 |
+| 可复现性 | 103 项离线测试、Ruff + ESLint 静态检查、Docker 镜像（内置 Tesseract 中英文语言包）、Docker Compose 本地/自托管运行 |
 
 ## 赛题硬性用例
 
@@ -165,11 +165,11 @@ ARCHITECTURE.md 系统架构、关键决策与风险预案
 
 ## 验证与评测
 
-- 全量自动化测试：`cd apps/api && python -m pytest -q`（91 项）；
+- 全量自动化测试：`cd apps/api && python -m pytest -q`（103 项）；
 - 量化性能报告：[`docs/EVALUATION.md`](docs/EVALUATION.md)，前端审计见 [`docs/FRONTEND_AUDIT.md`](docs/FRONTEND_AUDIT.md)；
 - 代码质量：`cd apps/api && ruff check app tests ../../scripts`；`cd apps/web/compare && npm run lint && npm run build`；
 - GitHub Actions CI：`.github/workflows/ci.yml`，自动执行 Ruff、ESLint、测试、评测、TypeScript 构建、Docker 构建与容器健康检查；
-- Docker 实际验证：镜像可构建，容器启动后 `/health`、`/`、`/api/status` 均返回 200，容器内 91 项测试通过；
+- Docker 实际验证：镜像可构建，容器启动后 `/health`、`/`、`/api/status` 均返回 200，容器内 103 项测试通过；
 - 可选 Qdrant：`docker compose --profile qdrant up --build`（配合 `VECTOR_STORE=qdrant`）；
 - 真实 Qdrant 联调：`python -m app.integration_check --qdrant-url http://127.0.0.1:6333`（真实写入/检索/重连持久化验证结果见 `docs/integration_report.json`）；
 - 前端版面审计：`node scripts/audit_frontend.mjs --base-url http://127.0.0.1:8011`（9 页 × 3 视口 + 6 组动态流程，含双栏同步对照与 Future Work）；

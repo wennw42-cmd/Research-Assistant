@@ -387,10 +387,20 @@ class MockLLM(BaseLLM):
             if not isinstance(body, dict):
                 continue
             for c in (body.get("cited") or [])[:3]:
-                ev_lines.append(f"[[ev:{c.get('doc_id')}#{c.get('block_id')}]] {short(str(c.get('quote')), 90)}")
+                if isinstance(c, dict):
+                    ev_lines.append(
+                        f"[[ev:{c.get('doc_id')}#{c.get('block_id')}]] "
+                        f"{short(str(c.get('quote')), 90)}"
+                    )
+                elif isinstance(c, str) and "#" in c:
+                    ev_lines.append(f"[[ev:{c}]]")
             data = body.get("data") or {}
-            if isinstance(data, dict) and data:
-                ev_lines.append(f"- {body.get('tool')}: {short(str(list(data)[:6]), 140)}")
+            tool_name = str(body.get("tool") or "")
+            markdown = data.get("markdown") if isinstance(data, dict) else ""
+            if tool_name == "write_section" and markdown:
+                ev_lines.append(str(markdown))
+            elif isinstance(data, dict) and data:
+                ev_lines.append(f"- {tool_name}: {short(str(list(data)[:6]), 140)}")
         ev = "\n".join(dict.fromkeys(ev_lines)) or "（本次未取到证据）"
         return f"针对「{short(user, 60)}」，基于已获取的库内证据：\n{ev}\n\n结论：以上要点均可在原文中定位核对。"
 
@@ -493,9 +503,18 @@ def _fnv1a(s: str) -> int:
 
 
 def _loads(raw: Any) -> Any:
+    if not isinstance(raw, str):
+        return raw
     try:
-        return json.loads(raw) if isinstance(raw, str) else raw
+        return json.loads(raw)
     except Exception:  # noqa: BLE001
+        # 工具结果经 Guardrails 包装为“不可信数据”文本；离线 Mock 仍需读取其中 JSON。
+        start, end = raw.find("{"), raw.rfind("}")
+        if start >= 0 and end > start:
+            try:
+                return json.loads(raw[start:end + 1])
+            except Exception:  # noqa: BLE001
+                return None
         return None
 
 

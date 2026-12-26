@@ -9,7 +9,7 @@ import queue
 import threading
 from typing import Any, Iterator, Mapping
 
-from app import config, history, runtime
+from app import config, history, library, runtime
 from app.agents.graphs import get_graph
 from app.memory import memory
 from app.schemas.state import new_state
@@ -60,6 +60,63 @@ def _build_result(out: Mapping[str, Any], *, thread_id: str, graph_thread: str,
     }
 
 
+def _partial_answer(out: Mapping[str, Any], reason: str) -> str:
+    """预算截断时从已完成子任务构造可读的部分结果。"""
+    base = str(out.get("answer") or "").strip()
+    parts: list[str] = [base] if base else []
+    plan = out.get("plan") or []
+    results = out.get("task_results") or {}
+    if not parts and isinstance(results, Mapping):
+        for task in plan:
+            if not isinstance(task, Mapping):
+                continue
+            result = results.get(task.get("id")) or {}
+            text = str(result.get("answer") or "").strip() if isinstance(result, Mapping) else ""
+            if text:
+                parts.append(f"### {task.get('id', '')} {task.get('title', '')}\n{text}")
+    if not parts:
+        evidence = out.get("evidence") or []
+        parts.append(
+            f"本轮在生成最终答案前达到运行预算上限，已完成部分检索与工具步骤；"
+            f"当前保留 {len(evidence)} 条证据，详见下文引用来源。"
+        )
+    parts.append(
+        f"> [警告] {reason}，系统已提前收口；可拆分任务、减少文献范围或提高 AGENT_MAX_TOKENS 后重试。"
+    )
+    return "\n\n".join(parts)
+
+
+def _recover_partial(out: dict[str, Any], exc: Exception) -> dict[str, Any]:
+    """把预算异常恢复成带证据和告警的 partial 结果，而不是让整轮失败。"""
+    out = dict(out)
+    verify = dict(out.get("verify") or {})
+    issues = list(verify.get("issues") or [])
+    message = f"运行被截断：{exc}"
+    if not any("预算" in str(item) or "截断" in str(item) for item in issues):
+        issues.append(message)
+    verify.update({
+        "passed": False,
+        "issues": issues[:6],
+        "evidence_coverage": verify.get("evidence_coverage", 0.0),
+        "citation_valid": bool(verify.get("citation_valid")),
+        "quote_faithful": bool(verify.get("quote_faithful")),
+        "fixed": list(verify.get("fixed") or []),
+    })
+    out["verify"] = verify
+    out["answer"] = _partial_answer(out, str(exc))
+    try:
+        from app.agents.nodes.gates import responder_node
+
+        responded = responder_node(out)
+        if responded.get("answer"):
+            out["answer"] = responded["answer"]
+        if responded.get("trace"):
+            out["trace"] = list(out.get("trace") or []) + list(responded["trace"])
+    except Exception:  # noqa: BLE001 —— 恢复路径不能再因格式化失败
+        pass
+    return out
+
+
 def _persist_run(result: Mapping[str, Any]) -> None:
     """Agent 执行落库；失败只告警，不影响回答。"""
     try:
@@ -74,6 +131,31 @@ def _turn_of(graph_thread: str) -> int:
     return int(tail) if tail.isdigit() else 0
 
 
+def _actual_literature_context() -> dict[str, Any]:
+    """从真实文献库生成 Agent 可见的文献清单，杜绝 Planner 编造 doc_id。"""
+    try:
+        rows = library.list_papers(status="ready", limit=100)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("读取真实文献库上下文失败：%s", exc)
+        rows = []
+    papers = [{
+        "doc_id": row["id"],
+        "title": row.get("title") or row.get("filename") or row["id"],
+        "year": row.get("year"),
+        "arxiv_id": row.get("arxiv_id") or "",
+        "version": row.get("version") or "",
+        "pages": row.get("page_count") or 0,
+    } for row in rows]
+    return {
+        "doc_ids": [p["doc_id"] for p in papers],
+        "doc_count": len(papers),
+        "titles": {p["doc_id"]: p["title"] for p in papers},
+        "papers": papers,
+        "glossary_size": 0,
+        "source": "library",
+    }
+
+
 def _prepare(query: str, thread_id: str, user_id: str, attachment: str):
     """装配本轮状态、历史记忆与图线程。run / run_stream 共用，避免行为漂移。"""
     graph = get_graph()
@@ -82,7 +164,12 @@ def _prepare(query: str, thread_id: str, user_id: str, attachment: str):
     memory.append(thread_id, "user", query)
     state = new_state(query, thread_id=thread_id, user_id=user_id,
                       attachment_context=attachment)
-    state["literature"] = memory.build_literature_context(user_id)
+    actual_literature = _actual_literature_context()
+    if actual_literature["doc_count"] or not config.get_settings().use_mock_llm:
+        state["literature"] = actual_literature
+    else:
+        # mock/demo 无真实文献时保留内置演示上下文；真实模式绝不注入虚构 doc_id。
+        state["literature"] = memory.build_literature_context(user_id)
 
     # 注入历史：最近若干轮原文 + 更早的滚动摘要
     history_messages = memory.get_history(thread_id, limit=8)
@@ -104,7 +191,8 @@ def _prepare(query: str, thread_id: str, user_id: str, attachment: str):
 
 
 def _finalize(out: Mapping[str, Any], *, thread_id: str, graph_thread: str,
-              turn: int, query: str, elapsed, interrupted: bool) -> dict[str, Any]:
+              turn: int, query: str, elapsed, interrupted: bool,
+              partial: bool = False) -> dict[str, Any]:
     """落库、更新任务态与对话记忆，返回统一结果对象。"""
     result = _build_result(
         out,
@@ -112,7 +200,7 @@ def _finalize(out: Mapping[str, Any], *, thread_id: str, graph_thread: str,
         graph_thread=graph_thread,
         turn=turn,
         query=query,
-        status="awaiting_human" if interrupted else "ok",
+        status="awaiting_human" if interrupted else ("partial" if partial else "ok"),
         latency_ms=elapsed(),
     )
     rt = runtime.current() or runtime.for_key(graph_thread)
@@ -153,7 +241,14 @@ def run(query: str, thread_id: str = "default", user_id: str = "anonymous",
         key=graph_thread,
     )
     try:
-        out = graph.invoke(state, config=_thread_config(graph_thread))
+        partial = False
+        try:
+            out = graph.invoke(state, config=_thread_config(graph_thread))
+        except runtime.BudgetExceeded as exc:
+            log.warning("Agent 预算截断，构造 partial 结果：%s", exc)
+            snapshot = graph.get_state(_thread_config(graph_thread))
+            out = _recover_partial(dict(getattr(snapshot, "values", {}) or {}), exc)
+            partial = True
         return _finalize(
             out,
             thread_id=thread_id,
@@ -162,6 +257,7 @@ def run(query: str, thread_id: str = "default", user_id: str = "anonymous",
             query=query,
             elapsed=elapsed,
             interrupted="__interrupt__" in out,
+            partial=partial,
         )
     finally:
         runtime.reset(runtime_token)
@@ -191,10 +287,11 @@ def _phase_summary(node: str, update: Mapping[str, Any]) -> str:
         evidence = update.get("evidence") or []
         return f"专业 Agent 返回结果 · 证据 {len(evidence)} 条"
     if node == "verifier":
-        passed = bool(update.get("passed"))
-        coverage = update.get("evidence_coverage")
+        verify = update.get("verify") if isinstance(update.get("verify"), Mapping) else update
+        passed = bool(verify.get("passed"))
+        coverage = verify.get("evidence_coverage")
         cover_text = f" · 证据覆盖 {float(coverage):.0%}" if isinstance(coverage, (int, float)) else ""
-        issues = update.get("issues") or []
+        issues = verify.get("issues") or []
         return ("校验通过" if passed else f"发现 {len(issues)} 个待修正问题") + cover_text
     if node == "reflector":
         revision = update.get("revision", "?")
@@ -258,12 +355,14 @@ def run_stream(query: str, thread_id: str = "default", user_id: str = "anonymous
         worker.start()
 
         interrupted = False
+        stream_error: Exception | None = None
         while True:
             kind, payload = events.get()
             if kind == "done":
                 break
             if kind == "error":
-                raise payload
+                stream_error = payload if isinstance(payload, Exception) else RuntimeError(str(payload))
+                break
             if kind == "progress":
                 yield ("phase", payload)
                 continue
@@ -283,11 +382,16 @@ def run_stream(query: str, thread_id: str = "default", user_id: str = "anonymous
                     "at_ms": elapsed(),
                 })
         worker.join(timeout=1.0)
+        if stream_error is not None and not isinstance(stream_error, runtime.BudgetExceeded):
+            raise stream_error
 
         snapshot = graph.get_state(config_)
         out = dict(getattr(snapshot, "values", {}) or {})
+        if stream_error is not None:
+            out = _recover_partial(out, stream_error)
         if interrupted:
             out["__interrupt__"] = out.get("__interrupt__", "等待人工确认")
+        partial = stream_error is not None or not rt.budget_summary().get("within_budget", True)
         result = _finalize(
             out,
             thread_id=thread_id,
@@ -296,6 +400,7 @@ def run_stream(query: str, thread_id: str = "default", user_id: str = "anonymous
             query=query,
             elapsed=elapsed,
             interrupted=interrupted,
+            partial=partial,
         )
         if result.get("status") == "awaiting_human":
             yield ("result", result)

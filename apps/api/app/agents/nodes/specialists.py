@@ -11,14 +11,14 @@
     │ rag      │ m2 + shared              │ 带引用锚点的结论               │
     │ translation│ m3 + shared            │ block 级译文 + bbox 锚点       │
     │ graph    │ m5 + shared              │ 节点/边/社区/主路径            │
-    │ writing  │ m6 + shared              │ Markdown、Vega-Lite、LaTeX    │
+    │ writing  │ m6                       │ Markdown、Vega-Lite、LaTeX    │
     └──────────┴──────────────────────────┴──────────────────────────────┘
 """
 from __future__ import annotations
 
 from typing import Any
 
-from app import guardrails
+from app import config, guardrails
 from app.agents.toolloop import run_tool_loop
 from app.agents.tools.builtin import AGENT_SCOPES
 from app.agents.tools.registry import RunContext, registry
@@ -35,9 +35,11 @@ SPECIALIST_PROMPTS: dict[str, str] = {
         "语义相似度只作兜底；③ 任何结论都要给出可解释的 diff 或详情。"
     ),
     "retrieval": (
-        "你是文献检索专家。负责从库内与外部学术库（OpenAlex/Crossref/S2）找论文。\n"
+        "你是文献检索专家。负责从库内与外部学术库（OpenAlex/Crossref/S2/arXiv）找论文。\n"
         "要求：① 优先返回与查询最相关的条目并说明推荐理由；② 检索结果必须去重（与文献库已有条目比对）；"
-        "③ 无结果时明确说明，不要编造标题或 DOI。"
+        "③ 无结果时明确说明，不要编造标题或 DOI；④ 外部检索默认优先调用一次 fetch_paper(source='openalex')，"
+        "只有该来源明确无结果或任务要求交叉核验时才换下一个来源，避免同一论文在多个来源重复检索；"
+        "⑤ 已有库内文献优先用 hybrid_search，不要对已解析库内 doc_id 调用 parse_document。"
     ),
     "rag": (
         "你是文献问答与多文推理专家。所有结论必须基于 hybrid_search 取回的证据。\n"
@@ -54,11 +56,34 @@ SPECIALIST_PROMPTS: dict[str, str] = {
         "要求：① 区分 cites 与 co-cited 边；② 给出社区划分与主路径；③ 用节点/边结构返回，便于前端渲染。"
     ),
     "writing": (
-        "你是学术写作专家。基于已有证据撰写章节并导出 LaTeX/BibTeX。\n"
-        "铁律：① 引用只能来自证据池中的 doc_id#block_id，不得新增任何未见参考文献；"
-        "② 无证据支撑的要点必须留空并标注待补充；③ 需要配图时输出 Vega-Lite 规范。"
+        "你是学术写作专家。基于已有证据直接撰写完整的 Markdown 综述正文并可按需导出 LaTeX/BibTeX。\n"
+        "铁律：① 最终回复必须包含综述正文（标题、段落/对比表、结论与 [[ev:doc_id#block_id]] 锚点），"
+        "不能只回复“已完成”“已导出”等交付说明；"
+        "② 引用只能来自提供的证据池锚点，不得新增任何未见参考文献；"
+        "③ 证据不足的对比对象必须明确写“本次可核验证据未包含该对象/证据池中未提供”，不要用模型记忆补写，不要断言库级绝对缺失，也不要输出库外 arXiv/DOI；"
+        "④ 不要调用 hybrid_search/fetch_paper 重复检索，不要复述检索分数、工具日志或内部诊断；"
+        "⑤ 无证据支撑的要点必须留空并标注待补充；⑥ 需要配图时输出 Vega-Lite 规范；"
+        "⑦ 不要在正文末尾附加“导出状态”、工具调用日志或内部证据索引，系统会自动生成引用来源列表。"
     ),
 }
+
+
+def _evidence_brief(evidence: list[dict[str, Any]]) -> str:
+    lines: list[str] = []
+    for item in evidence[:12]:
+        if not isinstance(item, dict):
+            continue
+        doc_id = str(item.get("doc_id") or "")
+        block_id = str(item.get("block_id") or "")
+        if not doc_id or not block_id:
+            continue
+        meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
+        title = short(str(meta.get("title") or doc_id), 80)
+        quote = short(str(item.get("quote") or ""), 260)
+        lines.append(f"- [[ev:{doc_id}#{block_id}]] {title}: {quote}")
+    if not lines:
+        return ""
+    return "\n可用证据池（只能引用这些锚点，禁止编造）：\n" + "\n".join(lines)
 
 
 def dispatch(agent: str, state: GraphState, subtask: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -74,9 +99,17 @@ def dispatch(agent: str, state: GraphState, subtask: dict[str, Any] | None = Non
     deps = (subtask or {}).get("depends_on") or []
     if deps:
         upstream = "\n上游产出摘要：\n" + "\n".join(
-            f"- [{d}] {short(jdump(tr.get(d, {})), 300)}" for d in deps if d in tr
+            f"- [{d}] {short(jdump(tr.get(d, {})), 2500)}" for d in deps if d in tr
         )
 
+    if agent == "writing" and not config.get_settings().use_mock_llm:
+        # 真实模型直接输出完整正文，避免 write_section 模板占位替代综述；
+        # Mock 仍保留该工具，以支持零密钥离线演示和确定性回归。
+        specs = [spec for spec in specs if spec.get("function", {}).get("name") != "write_section"]
+    evidence_context = (
+        _evidence_brief(list(state.get("evidence") or []))
+        if agent in ("rag", "writing") else ""
+    )
     ctx = RunContext(
         thread_id=state.get("thread_id", "default"),
         user_id=state.get("user_id", "anonymous"),
@@ -104,6 +137,7 @@ def dispatch(agent: str, state: GraphState, subtask: dict[str, Any] | None = Non
             f"任务：{goal}\n"
             f"输入参数：{jdump((subtask or {}).get('inputs', {}), 400)}\n"
             f"{upstream}\n"
+            f"{evidence_context}\n"
             f"当前可用证据 {len(state.get('evidence') or [])} 条。"
             f"{attach_block}\n开始执行。"
         )},

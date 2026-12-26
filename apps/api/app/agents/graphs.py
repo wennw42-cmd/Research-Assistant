@@ -101,7 +101,7 @@ def build_graph(checkpointer: Any | None = None, interrupt_before: list[str] | N
     g.add_edge("specialist", "verifier")
     g.add_edge("clarify", "responder")
     g.add_conditional_edges("verifier", route_after_verifier, {"responder": "responder", "reflector": "reflector"})
-    g.add_conditional_edges("reflector", route_after_reflector, {"planner": "planner", "specialist": "specialist"})
+    g.add_conditional_edges("reflector", route_after_reflector, {"planner": "planner", "specialist": "specialist", "responder": "responder"})
     g.add_edge("responder", END)
 
     settings = config.get_settings()

@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from app import config, guardrails, runtime
 from app.agents.tools.registry import RunContext, registry
@@ -34,6 +34,101 @@ def _dedup_evidence(pool: list[dict[str, Any]], new: list[dict[str, Any]]) -> li
         if key not in seen:
             seen.add(key)
             out.append(e)
+    return out
+
+
+_MAX_TOOL_MESSAGE_CHARS = 12_000
+
+
+def _compact_value(value: Any, *, depth: int = 0, max_str: int = 600, max_list: int = 10) -> Any:
+    if depth > 5:
+        return short(str(value), max_str)
+    if isinstance(value, str):
+        return short(value, max_str)
+    if isinstance(value, Mapping):
+        return {
+            str(k): _compact_value(v, depth=depth + 1, max_str=max_str, max_list=max_list)
+            for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [
+            _compact_value(v, depth=depth + 1, max_str=max_str, max_list=max_list)
+            for v in list(value)[:max_list]
+        ]
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+    return short(str(value), max_str)
+
+
+def _compact_tool_result(env: Mapping[str, Any], tool_name: str) -> dict[str, Any]:
+    """构造回灌给 LLM 的紧凑工具结果；完整证据仍保存在 env['cited']。"""
+    out: dict[str, Any] = {"ok": bool(env.get("ok")), "tool": str(env.get("tool") or tool_name)}
+    for key in ("error", "hint"):
+        if env.get(key):
+            out[key] = short(str(env.get(key)), 500)
+    data = env.get("data")
+    data = data if isinstance(data, Mapping) else {}
+    cited = env.get("cited") if isinstance(env.get("cited"), list) else []
+
+    if tool_name == "hybrid_search":
+        hits: list[dict[str, Any]] = []
+        for hit in data.get("hits") or []:
+            if not isinstance(hit, Mapping):
+                continue
+            meta = hit.get("meta") if isinstance(hit.get("meta"), Mapping) else {}
+            hits.append({
+                "doc_id": hit.get("doc_id"),
+                "block_id": hit.get("block_id"),
+                "page": hit.get("page"),
+                "score": hit.get("score"),
+                "title": short(str(meta.get("title") or ""), 120),
+                "quote": short(str(hit.get("quote") or ""), 500),
+            })
+        out["data"] = {
+            "query": data.get("query"),
+            "mode": data.get("mode"),
+            "warnings": _compact_value(data.get("warnings") or [], max_list=8),
+            "hits": hits[:8],
+        }
+        out["cited"] = [
+            f"{item.get('doc_id')}#{item.get('block_id')}"
+            for item in hits if item.get("doc_id") and item.get("block_id")
+        ]
+        diagnostics = data.get("diagnostics")
+        if isinstance(diagnostics, Mapping):
+            out["diagnostics"] = _compact_value({
+                "stages": diagnostics.get("stages") or {},
+                "filter_relaxed": diagnostics.get("filter_relaxed"),
+                "options": diagnostics.get("options") or {},
+            })
+    elif tool_name == "fetch_paper":
+        papers: list[dict[str, Any]] = []
+        for paper in data.get("papers") or []:
+            if not isinstance(paper, Mapping):
+                continue
+            papers.append({
+                key: short(str(paper.get(key) or ""), 350)
+                for key in ("arxiv_id", "title", "published", "url", "abstract")
+                if paper.get(key)
+            })
+        out["data"] = {
+            "source": data.get("source"),
+            "mode": data.get("mode"),
+            "warnings": _compact_value(data.get("warnings") or [], max_list=8),
+            "papers": papers[:5],
+        }
+    else:
+        out["data"] = _compact_value(data)
+        if cited:
+            out["cited"] = [
+                f"{item.get('doc_id')}#{item.get('block_id')}"
+                for item in cited[:12]
+                if isinstance(item, Mapping) and item.get("doc_id") and item.get("block_id")
+            ]
+
+    metrics = env.get("metrics")
+    if metrics:
+        out["metrics"] = _compact_value(metrics, max_str=160, max_list=10)
     return out
 
 
@@ -97,9 +192,19 @@ def run_tool_loop(
                     break
             ctx.extra["evidence_pool"] = pool           # 让 write_section 等工具吃到已有证据
             env = registry.invoke(name, args_raw, ctx)
-            safe_tool_payload, guard_findings = guardrails.sanitize_tool_result(
+            # 全量结果只用于本地证据池和 Guardrail 审计；回灌 LLM 前做紧凑化，避免上下文膨胀。
+            _, guard_findings = guardrails.sanitize_tool_result(
                 env, tool_name=name, runtime_key=ctx.trace_id,
             )
+            compact_env = _compact_tool_result(env, name)
+            safe_tool_payload, _ = guardrails.sanitize_tool_result(
+                compact_env, tool_name=name, runtime_key=ctx.trace_id, record=False,
+            )
+            if len(safe_tool_payload) > _MAX_TOOL_MESSAGE_CHARS:
+                safe_tool_payload = (
+                    safe_tool_payload[:_MAX_TOOL_MESSAGE_CHARS]
+                    + "\n【工具输出过长，已截断；完整证据保存在证据池】"
+                )
             tool_msg = {
                 "role": "tool",
                 "tool_call_id": call.get("id", ""),

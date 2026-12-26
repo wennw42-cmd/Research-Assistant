@@ -33,8 +33,8 @@ LLM_FALLBACK_MODEL=deepseek-chat
 
 # Agent 并行与单轮预算
 AGENT_MAX_PARALLEL=4
-AGENT_MAX_WALL_SECONDS=120
-AGENT_MAX_TOKENS=120000
+AGENT_MAX_WALL_SECONDS=180
+AGENT_MAX_TOKENS=240000
 TOOL_FILE_ROOTS=
 GITHUB_TOKEN=
 # 持久向量库与检索后端（默认 memory 可零依赖运行）
@@ -374,7 +374,7 @@ python app/agents/intent_classifier.py "帮我解析 data/scan_541.pdf 并对 17
 | 输入 | 路由 | 计划 | 证据 | 校验 |
 |---|---|---|---|---|
 | `Transformer 的注意力复杂度是多少？` | `rag` (0.75) | — | 4 条 | passed=True coverage=1.0 |
-| `对比 Transformer 与 BERT 并生成综述` | `planner` (0.90) | 5 子任务 DAG 全 done | 4 条 | passed=True coverage=1.0 |
+| `对比 Transformer 与 BERT 并生成综述` | `planner` (0.90) | 2 子任务精简 DAG 全 done | 4 条 | passed=True coverage=1.0 |
 | `帮我解析 sample.pdf 并对 arxiv:1706.03762v1 与 v7 去重` | `parse` (0.90) | — | — | passed=True（结构化意图豁免锚点） |
 | `/graph ...` | `graph` (1.0) | — | — | passed=True |
 | `你好` | `clarify` (0.90) | — | — | passed=True |

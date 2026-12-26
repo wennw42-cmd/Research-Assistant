@@ -140,7 +140,7 @@ def wrap_untrusted(text: Any, *, source: str = "不可信资料", runtime_key: s
 
 
 def sanitize_tool_result(env: Mapping[str, Any], *, tool_name: str,
-                         runtime_key: str = "") -> tuple[str, list[dict[str, Any]]]:
+                         runtime_key: str = "", record: bool = True) -> tuple[str, list[dict[str, Any]]]:
     """清理工具返回中的不可信正文，返回可安全回灌给 LLM 的 JSON 文本。"""
     findings: list[dict[str, Any]] = []
 
@@ -158,7 +158,7 @@ def sanitize_tool_result(env: Mapping[str, Any], *, tool_name: str,
 
     cleaned_env = walk(env)
     rt = _runtime(runtime_key)
-    if findings and rt is not None:
+    if record and findings and rt is not None:
         rt.record_guardrail(f"tool:{tool_name}", findings, risk="medium")
     payload = json.dumps(cleaned_env, ensure_ascii=False)
     return (
@@ -190,6 +190,27 @@ def check_user_input(query: str) -> dict[str, Any]:
     }
 
 
+_EXTERNAL_DISCLAIMER_RE = re.compile(
+    r"库外来源|库外元数据|外部元数据|非库内证据|不可核验|证据受限|"
+    r"(?:不在|未收录于|未包含于|未收录).{0,16}(?:文献库|资料库)|"
+    r"not\s+(?:in|available\s+in)\s+(?:the\s+)?library|"
+    r"external\s+metadata|not\s+library[- ]verified|unverified",
+    re.I,
+)
+
+
+def _identifier_externally_marked(text: str, token: str) -> bool:
+    start = 0
+    while True:
+        idx = text.find(token, start)
+        if idx < 0:
+            return False
+        window = text[max(0, idx - 220):idx + len(token) + 220]
+        if _EXTERNAL_DISCLAIMER_RE.search(window):
+            return True
+        start = idx + len(token)
+
+
 def audit_answer(answer: str, evidence: list[Mapping[str, Any]]) -> list[str]:
     """学术 Guardrails：检查证据池外文献标识与无证据数值断言。"""
     text = str(answer or "")
@@ -205,10 +226,11 @@ def audit_answer(answer: str, evidence: list[Mapping[str, Any]]) -> list[str]:
     # ① 文中出现的 arXiv / DOI 必须能追溯到证据池
     for aid in _ARXIV_RE.findall(text):
         base = aid.split("v")[0].lower()
-        if base not in evidence_text and aid.lower() not in evidence_text:
+        if (base not in evidence_text and aid.lower() not in evidence_text
+                and not _identifier_externally_marked(text, aid)):
             issues.append(f"答案包含证据池外的 arXiv 标识：{aid}")
     for doi in _DOI_RE.findall(text):
-        if doi.lower() not in evidence_text:
+        if doi.lower() not in evidence_text and not _identifier_externally_marked(text, doi):
             issues.append(f"答案包含证据池外的 DOI：{doi}")
 
     # ② 带锚点句子中的数值必须能在对应证据 quote 中逐字找到
@@ -216,7 +238,7 @@ def audit_answer(answer: str, evidence: list[Mapping[str, Any]]) -> list[str]:
     sentences = re.split(r"(?<=[。！？!?；;])|\n+|(?<=\.)\s+", clean_answer)
     for sentence in sentences:
         anchors = _ANCHOR_RE.findall(sentence or "")
-        if not anchors or "[推断]" in sentence:
+        if not anchors or "[推断]" in sentence or _EXTERNAL_DISCLAIMER_RE.search(sentence):
             continue
         cited_text: list[str] = []
         for doc_id, block_id in anchors:
