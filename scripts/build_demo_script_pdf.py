@@ -6,14 +6,21 @@ from pathlib import Path
 
 from reportlab.lib import colors
 from reportlab.lib.colors import HexColor
-from reportlab.lib.enums import TA_CENTER, TA_LEFT
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
-    BaseDocTemplate, Frame, KeepTogether, PageBreak, PageTemplate,
-    Paragraph, Spacer, Table, TableStyle,
+    BaseDocTemplate,
+    Frame,
+    KeepTogether,
+    PageBreak,
+    PageTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,10 +152,14 @@ class ScriptDocTemplate(BaseDocTemplate):
     def _decorate(self, canv, doc):
         if doc.page == 1:
             canv.saveState()
-            canv.setFillColor(PAPER); canv.rect(0, 0, PAGE_W, PAGE_H, stroke=0, fill=1)
-            canv.setFillColor(TEAL_DARK); canv.rect(0, 0, 16, PAGE_H, stroke=0, fill=1)
-            canv.setFillColor(WARM); canv.rect(16, 0, PAGE_W - 16, 8, stroke=0, fill=1)
-            canv.setStrokeColor(HexColor("#D6E5DF")); canv.setLineWidth(0.8)
+            canv.setFillColor(PAPER)
+            canv.rect(0, 0, PAGE_W, PAGE_H, stroke=0, fill=1)
+            canv.setFillColor(TEAL_DARK)
+            canv.rect(0, 0, 16, PAGE_H, stroke=0, fill=1)
+            canv.setFillColor(WARM)
+            canv.rect(16, 0, PAGE_W - 16, 8, stroke=0, fill=1)
+            canv.setStrokeColor(HexColor("#D6E5DF"))
+            canv.setLineWidth(0.8)
             pts = [(448, 708), (502, 734), (530, 686), (478, 660), (542, 632), (472, 608)]
             for i in range(len(pts)):
                 for j in range(i + 1, len(pts)):
@@ -160,13 +171,16 @@ class ScriptDocTemplate(BaseDocTemplate):
             canv.restoreState()
             return
         canv.saveState()
-        canv.setStrokeColor(HexColor("#DDE6E2")); canv.setLineWidth(0.45)
+        canv.setStrokeColor(HexColor("#DDE6E2"))
+        canv.setLineWidth(0.45)
         canv.line(LEFT, PAGE_H - 39, PAGE_W - RIGHT, PAGE_H - 39)
-        canv.setFont("RA", 7.3); canv.setFillColor(FAINT)
+        canv.setFont("RA", 7.3)
+        canv.setFillColor(FAINT)
         canv.drawString(LEFT, PAGE_H - 33, "Research Assistant · 演示视频演讲稿")
         canv.drawRightString(PAGE_W - RIGHT, PAGE_H - 33, "约 7 分钟 · 1080p · 普通话")
         canv.line(LEFT, 31, PAGE_W - RIGHT, 31)
-        canv.setFont("RA", 7.5); canv.setFillColor(MUTED)
+        canv.setFont("RA", 7.5)
+        canv.setFillColor(MUTED)
         canv.drawCentredString(PAGE_W / 2, 20, f"第 {doc.page} 页")
         canv.restoreState()
 
