@@ -17,7 +17,7 @@
 | 文档与检索层 | PyMuPDF、XY-Cut 版式分析、Tesseract OCR、DocIR、Dense + BM25、RRF、Rerank、memory/Qdrant/Chroma/pgvector |
 | 模型与工具层 | DeepSeek 文本模型、Qwen-VL 视觉通道、Qwen Embedding、Function Calling 工具链、arXiv/Crossref/OpenAlex/S2/GitHub |
 | 图谱与写作层 | NetworkX PageRank/中心性/Louvain、Future Work 聚类去重、综述框架、CSV→Matplotlib/TikZ、BibTeX/LaTeX |
-| 运维与安全层 | Docker/Compose、Render 免费优先蓝图（可选持久卷）、SQLite/本地存储、健康检查、Prompt Injection 隔离、引用/数值 Guardrails、可选 Basic Auth |
+| 运维与安全层 | Docker/Compose、SQLite/本地存储、健康检查、Prompt Injection 隔离、引用/数值 Guardrails、可选 Basic Auth |
 
 更完整的设计说明见 [`ARCHITECTURE.md`](ARCHITECTURE.md)，最终技术文档见 [`output/pdf/Research_Assistant_Technical_Document_v1.1.pdf`](output/pdf/Research_Assistant_Technical_Document_v1.1.pdf)。
 
@@ -55,27 +55,23 @@ python -m app.server
 - 环境变量模板：[`apps/api/.env.example`](apps/api/.env.example)。复制为 `apps/api/.env` 后按需填写；默认 `mock` 模式无需任何 Key 即可离线运行。
 - Python 运行依赖：[`apps/api/requirements.txt`](apps/api/requirements.txt)；开发/静态检查依赖：[`apps/api/requirements-dev.txt`](apps/api/requirements-dev.txt)（含 Ruff）。
 - 前端依赖与锁文件：[`apps/web/compare/package.json`](apps/web/compare/package.json)、[`apps/web/compare/package-lock.json`](apps/web/compare/package-lock.json)。
-- 容器环境：[`Dockerfile`](Dockerfile)、[`docker-compose.yml`](docker-compose.yml)；生产蓝图：[`render.yaml`](render.yaml)。
+- 容器环境：[`Dockerfile`](Dockerfile)、[`docker-compose.yml`](docker-compose.yml)；运行说明：[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)。
 
 ```bash
 cp apps/api/.env.example apps/api/.env
 # 离线演示不需要改 Key；使用真实模型时再填写 LLM/VISION/EMBEDDING Key
 ```
 
-真实 Key 只放在本地 `.env` 或云平台 Secret 中，`.env` 已被 `.gitignore` 忽略，不会提交到 Git。
+真实 Key 只放在本地 `.env` 或运行环境变量中，`.env` 已被 `.gitignore` 忽略，不会提交到 Git。
 
-## 公网部署
+## 容器化部署
 
-> 当前状态：仓库已提供 Render 免费优先部署蓝图，但**尚未在 Render 创建在线实例**。当前临时演示地址来自本机 Cloudflare Quick Tunnel，不代表项目已经部署到 Render。
+当前仓库不绑定任何第三方在线托管平台，使用内置 Dockerfile 与 Docker Compose 即可在本地或自有 Docker 主机运行：
 
-仓库提供 [`render.yaml`](render.yaml) 作为免费优先部署蓝图（Render Free 单实例 + Docker + `/health` 检查，不附付费磁盘）：
-
-- 评审演示默认免登录，打开地址即可使用全部功能；
-- 如担心真实模型额度被滥用，可额外设置 `PUBLIC_DEMO_USER` / `PUBLIC_DEMO_PASSWORD`，两项非空时自动启用 Basic Auth；
-- Render 连接仓库后可按 Blueprint 创建固定 `https://*.onrender.com` 地址，不依赖本地电脑或家庭网络；
-- 免费实例闲置约 15 分钟会休眠，且本地数据为临时存储；部署后在 GitHub 配置 `PUBLIC_DEMO_URL`，`.github/workflows/uptime.yml` 会每 5 分钟访问 `/health` 保持唤醒；
-- 免费模式在重新部署、重启或长时间休眠后会丢失已上传文献；如需长期持久化和零休眠保障，可在控制台升级付费实例并挂载 `/app/data` 持久磁盘；
-- 完整上线步骤、环境变量和免费模式限制见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)。
+- `docker compose --env-file apps/api/.env up --build` 可加载真实模型配置；离线演示可直接运行 `docker compose up --build`；
+- 文献、SQLite、图表等数据保存在 Docker 命名卷中，容器重启后仍可保留；
+- 评审演示默认免登录；设置 `PUBLIC_DEMO_USER` / `PUBLIC_DEMO_PASSWORD` 后自动启用 Basic Auth；
+- 健康检查地址为 `/health`，详细运行步骤、环境变量与验收命令见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)。
 
 ## 官方 PDF 测试用例
 
@@ -99,7 +95,7 @@ python scripts/import_official_pdfs.py \
 | 文档解析 | 单/双栏 PDF、标题树、公式/表格/图片区块、扫描件 OCR、541 页长文档流式解析 |
 | 文献工作流 | 文献库、语义去重与 v1/v7 版本差异 + GitHub 复现性联合报告、KaTeX 公式排版双语阅读器、引用图谱、综述与 Future Work、推荐、写作与 CSV→Matplotlib/TikZ 图表 |
 | 模型能力 | 学术翻译、通用问答、图片理解、文生图、语音交互（浏览器 Web Speech API） |
-| 可复现性 | 81 项离线测试、Ruff + ESLint 静态检查、Docker 镜像（内置 Tesseract 中英文语言包）、Render 免费优先部署蓝图（可选升级持久卷；尚未在线部署） |
+| 可复现性 | 81 项离线测试、Ruff + ESLint 静态检查、Docker 镜像（内置 Tesseract 中英文语言包）、Docker Compose 本地/自托管运行 |
 
 ## 赛题硬性用例
 
@@ -168,7 +164,7 @@ ARCHITECTURE.md 系统架构、关键决策与风险预案
 - 全量自动化测试：`cd apps/api && python -m pytest -q`（81 项）；
 - 量化性能报告：[`docs/EVALUATION.md`](docs/EVALUATION.md)，前端审计见 [`docs/FRONTEND_AUDIT.md`](docs/FRONTEND_AUDIT.md)；
 - 代码质量：`cd apps/api && ruff check app tests ../../scripts`；`cd apps/web/compare && npm run lint && npm run build`；
-- GitHub Actions CI：`.github/workflows/ci.yml`，自动执行 Ruff、ESLint、测试、评测、TypeScript 构建、Docker 构建与容器健康检查；公网可用性由 `.github/workflows/uptime.yml` 定时监测；
+- GitHub Actions CI：`.github/workflows/ci.yml`，自动执行 Ruff、ESLint、测试、评测、TypeScript 构建、Docker 构建与容器健康检查；
 - Docker 实际验证：镜像可构建，容器启动后 `/health`、`/`、`/api/status` 均返回 200，容器内 81 项测试通过；
 - 可选 Qdrant：`docker compose --profile qdrant up --build`（配合 `VECTOR_STORE=qdrant`）；
 - 真实 Qdrant 联调：`python -m app.integration_check --qdrant-url http://127.0.0.1:6333`（真实写入/检索/重连持久化验证结果见 `docs/integration_report.json`）；
