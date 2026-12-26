@@ -41,6 +41,17 @@ docker compose down
 
 > `docker compose down -v` 会删除命名卷及其中文献、SQLite 和生成资源，请确认后再执行。
 
+## 中国大陆主机构建加速（可选）
+
+`Dockerfile` 与 Compose 支持通过构建参数切换 apt / pip 镜像，默认仍使用官方源，不影响其他地区部署：
+
+```env
+APT_MIRROR=mirrors.aliyun.com
+PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+```
+
+若 Docker Hub 访问较慢，可在主机 `/etc/docker/daemon.json` 配置可用的 `registry-mirrors` 后重启 Docker。该配置属于部署主机环境，不写入仓库或镜像。
+
 ## 数据持久化
 
 `docker-compose.yml` 默认创建以下命名卷：
