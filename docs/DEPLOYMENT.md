@@ -1,5 +1,8 @@
 # 部署与运行说明
 
+> **当前评审演示地址：<https://123.56.142.111/>**（免登录）。
+> 运行环境：阿里云北京轻量应用服务器，Docker Compose 单实例，2 vCPU / 2 GiB / 4 GiB Swap，Caddy HTTPS 入口，容器 `restart: unless-stopped`。健康检查、首页与 `/api/status` 均已公网验证为 200。
+
 > 当前项目**不绑定任何第三方在线托管平台**，也不包含平台专用部署配置。推荐使用仓库内置的 Dockerfile 与 Docker Compose，在本地电脑或自有 Docker 主机上运行。
 
 ## 目标
@@ -10,6 +13,15 @@
 - 文献、SQLite 与生成资源使用 Docker 命名卷持久化；
 - 默认免登录；需要限制访问时可选 Basic Auth；
 - `/health` 可用于容器健康检查和外部探测。
+
+## 当前公网验收记录
+
+- 地址：<https://123.56.142.111/>，HTTP 自动 308 跳转 HTTPS；
+- 首页、`/health`、`/api/status` 均为 `200`；
+- 公网 `POST /chat/stream`：普通对话 1.69 秒完成；复合综述 73.23 秒完成，返回 5228 字与 45 个来源锚点，最终 `status=ok`、`verify.passed=true`、无 `error` 事件；
+- 文献库导入 3 篇测试文献，全部 `ready`；
+- 公网前端审计 33/33 通过（27 组页面/视口 + 6 组动态流程）；
+- 容器内存占用约 127 MiB，Docker `restart: unless-stopped`，Caddy 负责 HTTPS 与合法 IP 证书自动续期。
 
 ## Docker Compose 快速启动
 

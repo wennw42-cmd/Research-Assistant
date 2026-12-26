@@ -1,7 +1,7 @@
 {
-  "base_url": "http://127.0.0.1:8011",
+  "base_url": "https://123.56.142.111",
   "authenticated": false,
-  "generated_at": "2026-12-26T05:38:25.188Z",
+  "generated_at": "2026-12-26T07:50:38.505Z",
   "viewports": [
     {
       "name": "desktop",
@@ -30,7 +30,7 @@
     },
     {
       "name": "reader",
-      "path": "/?paper=1706-03762v1-0a9bff1be3#reader"
+      "path": "/?paper=followup_attention-fdfd108d77#reader"
     },
     {
       "name": "graph",
@@ -116,7 +116,7 @@
     {
       "viewport": "desktop",
       "page": "reader",
-      "path": "/?paper=1706-03762v1-0a9bff1be3#reader",
+      "path": "/?paper=followup_attention-fdfd108d77#reader",
       "issueCount": 0,
       "errors": [],
       "viewportWidth": 1440,
@@ -260,7 +260,7 @@
     {
       "viewport": "mobile",
       "page": "reader",
-      "path": "/?paper=1706-03762v1-0a9bff1be3#reader",
+      "path": "/?paper=followup_attention-fdfd108d77#reader",
       "issueCount": 0,
       "errors": [],
       "viewportWidth": 390,
@@ -404,7 +404,7 @@
     {
       "viewport": "small",
       "page": "reader",
-      "path": "/?paper=1706-03762v1-0a9bff1be3#reader",
+      "path": "/?paper=followup_attention-fdfd108d77#reader",
       "issueCount": 0,
       "errors": [],
       "viewportWidth": 320,

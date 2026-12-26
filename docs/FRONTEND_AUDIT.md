@@ -1,6 +1,6 @@
 # 前端版面与交互审计
 
-> 可复现脚本：`node scripts/audit_frontend.mjs --base-url http://127.0.0.1:8011`
+> 可复现脚本：`node scripts/audit_frontend.mjs --base-url https://123.56.142.111`
 > 原始结果：[`ui_audit_report.json`](ui_audit_report.json)
 
 ## 覆盖范围
@@ -19,7 +19,7 @@
 
 ## 真实数据复测
 
-- 免登录访问首页、`/api/status` 与 `/api/papers` 均返回 `200`，`/health` 返回 `200`；
+- 免登录访问公网 `https://123.56.142.111/` 的首页、`/api/status` 与 `/api/papers` 均返回 `200`，`/health` 返回 `200`；
 - 在真实文献库实例上复跑 27 组静态版面检查与 6 组动态流程，最终 **33 / 33** 通过；
 - 中英双栏同步对照使用真实 reader 数据：左右栏同段落锚点对齐，左栏滚动可联动右栏，右栏滚动可联动左栏，主导侧切换与同步开关均通过；
 - 通过 `/chat/stream` 实测真实 Agent 流式协议：返回阶段/工具事件、答案分片与可点击原文锚点，最终证据与追踪记录均正常渲染；

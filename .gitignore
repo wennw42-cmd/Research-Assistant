@@ -28,3 +28,5 @@ apps/api/data_public/
 # 官方测试 PDF（体积大，不提交；保留 pdf/README.md）
 pdf/*.pdf
 pdf/**/*.pdf
+
+tmp/

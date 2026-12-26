@@ -619,12 +619,12 @@ def add_s7_s8_refs(story):
               h2("7.3  前端与可用性验证"),
               P("前端审计脚本覆盖桌面 1440×1000、手机 390×844、小屏 320×568 三档视口，以及版本对比、中英双栏同步对照、引用图谱、Future Work、CSV→Matplotlib/TikZ、Agent 流式锚点六组动态状态。审计检查页面/控制台错误、4xx/5xx、横向溢出、可访问名称、32px 热区、10.5px 最小文字和移动导航可见性；最终 33/33 全部通过。双栏同步对照在实际文献数据上验证了左右滚动联动与主导侧切换。"),
               h2("7.4  部署与运维"),
-              P("本地与评审环境提供 Dockerfile / Docker Compose 一键启动，镜像内置 Tesseract 中英文语言包、libgl（Matplotlib 渲染依赖）和健康检查；支持 memory、Qdrant、Chroma、pgvector 四种向量库后端。Docker Compose 通过 research_data / generated_assets 命名卷持久化文献、SQLite 与图表资源；评审演示默认免登录，配置 PUBLIC_DEMO_USER/PASSWORD 两项非空才启用 Basic Auth。项目不绑定任何第三方在线托管平台，可在本地或自有 Docker 主机运行。GitHub Actions 运行测试、评测与构建。"),
+              P("本地与评审环境提供 Dockerfile / Docker Compose 一键启动，镜像内置 Tesseract 中英文语言包、libgl（Matplotlib 渲染依赖）和健康检查；支持 memory、Qdrant、Chroma、pgvector 四种向量库后端。Docker Compose 通过 research_data / generated_assets 命名卷持久化文献、SQLite 与图表资源；评审演示默认免登录，配置 PUBLIC_DEMO_USER/PASSWORD 两项非空才启用 Basic Auth。项目不绑定第三方 PaaS，已部署到阿里云自有 Docker 主机，公网评审入口为 https://123.56.142.111/；Caddy 提供 HTTPS 自动续期，Docker 容器以 restart: unless-stopped 运行，数据使用命名卷持久化。GitHub Actions 运行测试、评测与构建。"),
               make_table([
                   ["环境 / 运维项", "配置", "目的"],
                   ["Docker Compose", "research-assistant 服务 + 数据卷 + /health", "一键本地/评审复现；OCR 和图表依赖内置"],
                   ["可选 Qdrant", "docker compose --profile qdrant + VECTOR_STORE=qdrant", "按需启用持久向量库"],
-                  ["公网访问", "默认免登录；可选 Basic Auth；/health 不鉴权", "降低评审进入门槛；必要时保护真实模型额度"],
+                  ["公网访问", "https://123.56.142.111/；默认免登录；可选 Basic Auth", "评审可直接访问；必要时保护真实模型额度"],
                   ["健康检查", "容器 /health 健康检查；restart: unless-stopped", "异常时自动拉起并便于外部探测"],
                   ["数据与密钥", "SQLite/library 挂卷；API Key 仅环境变量；.env 不入库", "数据可恢复、密钥不泄露"],
               ], [104, 260, FRAME_W - 364], small=True), caption("表 11  部署与运维配置"),
@@ -641,7 +641,7 @@ def add_s7_s8_refs(story):
         "真实多模态模型（视觉理解/生图）受外部服务额度与网络影响，当前以可配置适配器接入，未作为离线回归的硬依赖。",
         "推荐与外部学术检索依赖公开 API 的可用性；离线模式下会明确回退演示候选，不代表实时学术前沿。",
         "图谱规模在 20–100 篇区间表现稳定；百万级文献网络仍需引入图数据库/分布式图计算。",
-        "当前仓库不绑定在线托管平台；如需公网演示，应由部署者在自有环境配置可访问地址、HTTPS 与访问保护。",
+        "当前公网演示部署在阿里云自有 Docker 主机（https://123.56.142.111/），依赖云主机与账户持续可用；长期大规模并发仍需增加反向代理限流、监控与独立向量库实例。",
     ]:
         story += [bullet(item)]
     story += [h2("8.3  后续展望")]

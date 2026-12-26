@@ -4,7 +4,12 @@
 
 [MIT License](LICENSE) · [贡献指南](CONTRIBUTING.md)
 
-面向科研阅读、论证与写作的全栈 AI Agent 工作台。后端使用 FastAPI + LangGraph，前端包含零构建科研工作台（内置中英双栏同步对照）与 TypeScript 同步滚动内核；默认 `mock` 模式可离线运行，配置任意 OpenAI 兼容接口即可切换真实模型。
+面向科研阅读、论证与写作的全栈 AI Agent 工作台。
+
+
+**在线演示：<https://123.56.142.111/>**（评审期间保持运行，免登录，HTTPS 自动续期）。
+
+后端使用 FastAPI + LangGraph，前端包含零构建科研工作台（内置中英双栏同步对照）与 TypeScript 同步滚动内核；默认 `mock` 模式可离线运行，配置任意 OpenAI 兼容接口即可切换真实模型。
 
 ## 技术架构
 
@@ -68,7 +73,7 @@ cp apps/api/.env.example apps/api/.env
 
 当前仓库不绑定任何第三方在线托管平台，使用内置 Dockerfile 与 Docker Compose 即可在本地或自有 Docker 主机运行：
 
-- `docker compose --env-file apps/api/.env up --build` 可加载真实模型配置；离线演示可直接运行 `docker compose up --build`；
+- 当前公网演示运行于阿里云 Docker 主机：<https://123.56.142.111/>；`docker compose --env-file apps/api/.env up --build` 可加载真实模型配置；离线演示可直接运行 `docker compose up --build`；
 - 文献、SQLite、图表等数据保存在 Docker 命名卷中，容器重启后仍可保留；
 - 评审演示默认免登录；设置 `PUBLIC_DEMO_USER` / `PUBLIC_DEMO_PASSWORD` 后自动启用 Basic Auth；
 - 健康检查地址为 `/health`，详细运行步骤、环境变量与验收命令见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)。
@@ -166,6 +171,7 @@ ARCHITECTURE.md 系统架构、关键决策与风险预案
 ## 验证与评测
 
 - 全量自动化测试：`cd apps/api && python -m pytest -q`（103 项）；
+- 公网验收：<https://123.56.142.111/> 免登录可达，3/3 篇测试文献解析就绪；`你好` 流式响应 1.69 秒，“对比 Transformer 与 BERT 并生成综述”73.23 秒完成并返回 5228 字、45 个来源锚点，校验通过且无错误事件；
 - 量化性能报告：[`docs/EVALUATION.md`](docs/EVALUATION.md)，前端审计见 [`docs/FRONTEND_AUDIT.md`](docs/FRONTEND_AUDIT.md)；
 - 代码质量：`cd apps/api && ruff check app tests ../../scripts`；`cd apps/web/compare && npm run lint && npm run build`；
 - GitHub Actions CI：`.github/workflows/ci.yml`，自动执行 Ruff、ESLint、测试、评测、TypeScript 构建、Docker 构建与容器健康检查；
