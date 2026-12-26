@@ -151,6 +151,7 @@
             <label class="hint"><input id="readerFollow" type="checkbox" checked> 跟随页码</label>
             <button id="readerTranslate" type="button" class="ghost small">翻译本页</button>
             <button id="readerTranslateAll" type="button" class="ghost small">翻译全文</button>
+            <button id="readerCompareToggle" type="button" class="ghost small" aria-pressed="false">双栏同步对照</button>
             <label class="sr-only" for="readerLang">导出语言</label>
             <select id="readerLang" class="ghost small select-inline">
               <option value="bi">双语</option>
@@ -173,6 +174,24 @@
               <summary>参考文献</summary>
               <ol id="readerRefs"></ol>
             </details>
+          </div>
+          <div id="readerCompare" class="panel reader-compare" hidden aria-label="中英同步对照">
+            <div class="reader-compare-head">
+              <span>英文原文</span>
+              <div class="reader-compare-controls">
+                <span id="readerCompareLeader" class="hint" aria-live="polite">主导侧：英文原文</span>
+                <button id="readerCompareSyncBtn" type="button" class="ghost small" aria-pressed="true">关闭同步</button>
+              </div>
+              <span>中文译文</span>
+            </div>
+            <div class="reader-compare-panes">
+              <div id="readerCompareEn" class="reader-compare-pane" tabindex="0" role="group" aria-label="英文原文">
+                <div id="readerCompareEnInner" class="reader-compare-inner"></div>
+              </div>
+              <div id="readerCompareZh" class="reader-compare-pane" tabindex="0" role="group" aria-label="中文译文">
+                <div id="readerCompareZhInner" class="reader-compare-inner"></div>
+              </div>
+            </div>
           </div>
         </div>
         <div id="readerSelection" class="selection-pop" hidden>

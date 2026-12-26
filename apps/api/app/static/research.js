@@ -24,6 +24,9 @@
     graph: null,
     lastSelection: '',
     chartFile: null,
+    compareMode: false,
+    compareSyncOn: true,
+    compareSync: null,
   };
 
   const STATUS_LABEL = {
@@ -602,6 +605,17 @@
     renderGraphPaperPicker();
   }
 
+  async function ensureReaderView() {
+    if (!S.papers.length) await loadPapers({ quiet: true });
+    else fillPaperSelectors();
+    if (RA.view() !== 'reader' || S.readerId) return;
+    const first = readyPapers()[0];
+    if (!first) return;
+    S.readerId = first.id;
+    $('#readerPaper').value = first.id;
+    await loadReader();
+  }
+
   async function openReader(paperId, page, blockId) {
     if (!S.papers.length) loadPapers({ quiet: true });
     setView('reader');
@@ -711,6 +725,310 @@
     }
     for (const block of S.blocks) host.append(blockNode(block));
     host.parentElement.scrollTop = scroll;
+    if (S.compareMode) renderComparePanes();
+  }
+
+  function compareBlockText(block) {
+    if (!block) return '';
+    if (block.type === 'formula') return String(block.latex || block.text || '').trim();
+    if (block.type === 'table') return String(block.markdown || block.text || '').trim();
+    if (block.type === 'figure') return String(block.caption || block.text || '').trim();
+    return String(block.text || block.caption || '').trim();
+  }
+
+  function compareBlockNode(block, text, options = {}) {
+    const type = block.type || 'paragraph';
+    let node;
+    if (type === 'heading' || type === 'title') {
+      node = el('h4', { class: 'compare-heading' });
+    } else if (type === 'formula') {
+      node = el('div', { class: 'compare-formula' });
+    } else {
+      node = el('p', { class: 'compare-text' });
+    }
+    if (options.missing) {
+      node.classList.add('compare-missing');
+      node.textContent = options.missingText || '（尚未翻译）';
+      return node;
+    }
+    if (type === 'formula' && !options.translated && renderMathBlock) {
+      try {
+        node.append(renderMathBlock(text));
+        return node;
+      } catch { /* 公式渲染失败时退回原文 */ }
+    }
+    node.append(renderMath ? renderMath(text) : document.createTextNode(text));
+    return node;
+  }
+
+  function renderComparePanes() {
+    const enHost = $('#readerCompareEnInner');
+    const zhHost = $('#readerCompareZhInner');
+    if (!enHost || !zhHost) return;
+    enHost.replaceChildren();
+    zhHost.replaceChildren();
+    const blocks = (S.blocks || []).filter((b) => b && b.id);
+    if (!blocks.length) {
+      enHost.append(emptyNote('没有可对照的正文', '请先打开一篇已解析文献。'));
+      zhHost.append(emptyNote('没有可对照的译文', '翻译本页后会显示中文译文。'));
+      if (S.compareSync) S.compareSync.remeasure();
+      return;
+    }
+    let pairs = 0;
+    for (const block of blocks) {
+      const source = compareBlockText(block);
+      const zh = String((S.translations[block.id] || {}).zh || '').trim();
+      if (!source && !zh) continue;
+      pairs += 1;
+      const left = el('article', { class: 'compare-block', dataset: { pid: block.id, page: String(block.page || '') } });
+      left.append(compareBlockNode(block, source || '（无可显示文本）'));
+      const right = el('article', { class: 'compare-block', dataset: { pid: block.id, page: String(block.page || '') } });
+      right.append(compareBlockNode(block, zh, zh ? { translated: true } : { missing: true }));
+      enHost.append(left);
+      zhHost.append(right);
+    }
+    if (!pairs) {
+      enHost.append(emptyNote('没有可对照的正文', '当前文献没有可显示的文本块。'));
+      zhHost.append(emptyNote('没有可对照的译文', '翻译后会在此显示中文译文。'));
+    }
+    if (S.compareSync) S.compareSync.remeasure();
+  }
+
+  function createCompareSync(left, right, onLeader) {
+    const panes = { left, right };
+    const anchors = { left: [], right: [] };
+    const byId = { left: new Map(), right: new Map() };
+    const echoAt = { left: 0, right: 0 };
+    const echoVal = { left: NaN, right: NaN };
+    const readingLine = 0.12;
+    const idleMs = 120;
+    const minDelta = 1;
+    let lead = 'left';
+    let raf = 0;
+    let timer = 0;
+    let running = false;
+    let ro = null;
+    const offs = [];
+
+    const other = (side) => (side === 'left' ? 'right' : 'left');
+    const maxScroll = (el) => Math.max(0, el.scrollHeight - el.clientHeight);
+
+    const measurePane = (el) => {
+      const origin = el.getBoundingClientRect().top + el.clientTop - el.scrollTop;
+      const raw = [];
+      for (const node of Array.from(el.querySelectorAll('[data-pid]'))) {
+        const id = node.dataset.pid;
+        if (!id) continue;
+        const rect = node.getBoundingClientRect();
+        if (rect.height <= 0) continue;
+        raw.push({ id, top: rect.top - origin, height: rect.height });
+      }
+      return raw.map((cur, i) => {
+        const next = raw[i + 1];
+        return {
+          id: cur.id,
+          top: cur.top,
+          height: next ? Math.max(1, next.top - cur.top) : Math.max(1, cur.height),
+        };
+      });
+    };
+
+    const rebuild = () => {
+      for (const side of ['left', 'right']) {
+        const list = measurePane(panes[side]);
+        anchors[side] = list;
+        const map = new Map();
+        for (const item of list) if (!map.has(item.id)) map.set(item.id, item);
+        byId[side] = map;
+      }
+    };
+
+    const locate = (list, y) => {
+      if (!list.length) return { index: -1, t: 0 };
+      if (y <= list[0].top) return { index: 0, t: 0 };
+      let lo = 0;
+      let hi = list.length - 1;
+      let idx = 0;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (list[mid].top <= y) {
+          idx = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      const a = list[idx];
+      const h = a.height > 0 ? a.height : 1;
+      return { index: idx, t: Math.max(0, Math.min(1, (y - a.top) / h)) };
+    };
+
+    const mapTarget = (src, dst, dstById, y, dstLine, dstMax) => {
+      const hit = locate(src, y);
+      if (hit.index < 0) return null;
+      const a = src[hit.index];
+      const b = dstById.get(a.id) || dst[Math.min(hit.index, dst.length - 1)];
+      if (!b) return null;
+      const target = b.top + hit.t * b.height - dstLine;
+      return Math.max(0, Math.min(dstMax, target));
+    };
+
+    const apply = (from) => {
+      if (!running) return;
+      const src = panes[from];
+      const to = other(from);
+      const dst = panes[to];
+      if (!anchors[from].length || !anchors[to].length) return;
+      const target = mapTarget(
+        anchors[from], anchors[to], byId[to],
+        src.scrollTop + src.clientHeight * readingLine,
+        dst.clientHeight * readingLine, maxScroll(dst),
+      );
+      if (target === null || Math.abs(dst.scrollTop - target) < minDelta) return;
+      echoAt[to] = performance.now() + 150;
+      echoVal[to] = target;
+      dst.scrollTop = target;
+    };
+
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; apply(lead); });
+    };
+
+    const bumpIdle = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = 0;
+        rebuild();
+        apply(lead);
+      }, idleMs);
+    };
+
+    const setLead = (side) => {
+      if (lead === side) return;
+      lead = side;
+      if (onLeader) onLeader(side);
+    };
+
+    const onScroll = (side) => {
+      const el = panes[side];
+      const isEcho = performance.now() < echoAt[side]
+        && Math.abs(el.scrollTop - echoVal[side]) <= 2;
+      if (isEcho) return;
+      setLead(side);
+      schedule();
+      bumpIdle();
+    };
+
+    const listen = (el, type, fn) => {
+      el.addEventListener(type, fn, { passive: true });
+      offs.push(() => el.removeEventListener(type, fn));
+    };
+
+    const start = () => {
+      if (running) return;
+      running = true;
+      for (const side of ['left', 'right']) {
+        const el = panes[side];
+        el.style.scrollBehavior = 'auto';
+        listen(el, 'scroll', () => onScroll(side));
+        for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+          listen(el, type, () => setLead(side));
+        }
+      }
+      rebuild();
+      if (typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver(() => {
+          rebuild();
+          apply(lead);
+        });
+        for (const side of ['left', 'right']) {
+          ro.observe(panes[side]);
+          const inner = panes[side].firstElementChild;
+          if (inner) ro.observe(inner);
+        }
+      }
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => {
+          if (!running) return;
+          rebuild();
+          apply(lead);
+        }).catch(() => {});
+      }
+      schedule();
+    };
+
+    const stop = () => {
+      if (!running) return;
+      running = false;
+      for (const off of offs.splice(0)) off();
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      if (timer) {
+        clearTimeout(timer);
+        timer = 0;
+      }
+      if (ro) {
+        ro.disconnect();
+        ro = null;
+      }
+    };
+
+    const remeasure = () => {
+      rebuild();
+      apply(lead);
+    };
+
+    return { start, stop, remeasure, syncFrom: apply, getLeader: () => lead };
+  }
+
+  function stopCompareSync() {
+    if (S.compareSync) {
+      S.compareSync.stop();
+      S.compareSync = null;
+    }
+  }
+
+  function updateCompareLeader(side = 'left') {
+    const label = $('#readerCompareLeader');
+    if (!label) return;
+    if (!S.compareSyncOn) label.textContent = '同步已关闭';
+    else label.textContent = `主导侧：${side === 'right' ? '中文译文' : '英文原文'}`;
+  }
+
+  function startCompareSync() {
+    stopCompareSync();
+    if (!S.compareMode || !S.compareSyncOn) {
+      updateCompareLeader();
+      return;
+    }
+    const left = $('#readerCompareEn');
+    const right = $('#readerCompareZh');
+    if (!left || !right) return;
+    const ctrl = createCompareSync(left, right, (side) => updateCompareLeader(side));
+    S.compareSync = ctrl;
+    ctrl.start();
+    updateCompareLeader(ctrl.getLeader());
+  }
+
+  function setCompareMode(on) {
+    S.compareMode = Boolean(on);
+    const grid = $('#view-reader .reader-grid');
+    const panel = $('#readerCompare');
+    const toggle = $('#readerCompareToggle');
+    if (grid) grid.classList.toggle('compare-mode', S.compareMode);
+    if (panel) panel.hidden = !S.compareMode;
+    if (toggle) {
+      toggle.setAttribute('aria-pressed', String(S.compareMode));
+      toggle.textContent = S.compareMode ? '返回 PDF 阅读' : '双栏同步对照';
+    }
+    if (S.compareMode) {
+      renderComparePanes();
+      requestAnimationFrame(() => { if (S.compareMode) startCompareSync(); });
+    } else {
+      stopCompareSync();
+    }
   }
 
   function blockNode(block) {
@@ -871,6 +1189,24 @@
   }
 
   function jumpTo(page, blockId) {
+    if (blockId && S.compareMode) {
+      const enPane = $('#readerCompareEn');
+      const zhPane = $('#readerCompareZh');
+      const findPair = (pane) => Array.from(pane.querySelectorAll('[data-pid]'))
+        .find((node) => node.dataset.pid === blockId);
+      const left = findPair(enPane);
+      const right = findPair(zhPane);
+      if (left && right) {
+        const scrollPane = (pane, node) => {
+          pane.scrollTop = Math.max(0, node.offsetTop - pane.clientHeight / 3);
+        };
+        scrollPane(enPane, left);
+        scrollPane(zhPane, right);
+        const p = Number(left.dataset.page || page || 0);
+        if (p) S.activePage = p;
+        return;
+      }
+    }
     if (blockId) {
       const node = document.getElementById(`blk-${blockId}`);
       if (node) {
@@ -969,7 +1305,9 @@
     const text = sel ? sel.toString().trim() : '';
     if (!text || text.length > 6000) { pop.hidden = true; return; }
     const anchor = sel.anchorNode;
-    if (!anchor || !$('#readerText').contains(anchor)) { pop.hidden = true; return; }
+    const inText = anchor && $('#readerText').contains(anchor);
+    const inCompare = anchor && $('#readerCompareEn').contains(anchor);
+    if (!anchor || (!inText && !inCompare)) { pop.hidden = true; return; }
     const rect = sel.getRangeAt(0).getBoundingClientRect();
     S.lastSelection = text;
     const result = pop.querySelector('.selection-result');
@@ -1551,9 +1889,20 @@
     $('#readerBilingual').addEventListener('change', renderBlocks);
     $('#readerTranslate').addEventListener('click', translateCurrentPage);
     $('#readerTranslateAll').addEventListener('click', translateAll);
+    $('#readerCompareToggle').addEventListener('click', () => setCompareMode(!S.compareMode));
+    $('#readerCompareSyncBtn').addEventListener('click', () => {
+      S.compareSyncOn = !S.compareSyncOn;
+      const btn = $('#readerCompareSyncBtn');
+      btn.setAttribute('aria-pressed', String(S.compareSyncOn));
+      btn.textContent = S.compareSyncOn ? '关闭同步' : '开启同步';
+      if (!S.compareMode) return;
+      if (S.compareSyncOn) startCompareSync();
+      else { stopCompareSync(); updateCompareLeader(); }
+    });
     $('#readerExport').addEventListener('click', exportMarkdown);
     $('#readerText').addEventListener('scroll', onReaderScroll);
     $('#readerBlocks').addEventListener('mouseup', showSelectionButton);
+    $('#readerCompareEn').addEventListener('mouseup', showSelectionButton);
     $('#readerSelectionBtn').addEventListener('click', translateSelection);
     // pointerdown 早于选区的收拢，拖选时不会自己把弹层又关掉
     const hideSelectionPop = (event) => {
@@ -1578,6 +1927,7 @@
 
   bind();
   RA.onView('library', () => loadPapers({ quiet: true }));
+  RA.onView('reader', ensureReaderView);
   RA.onView('recommend', () => loadRecommend());
   RA.onView('graph', () => { if (!S.papers.length) loadPapers({ quiet: true }); else fillPaperSelectors(); });
   RA.onView('writing', () => { if (!S.papers.length) loadPapers({ quiet: true }); else fillPaperSelectors(); });
@@ -1587,7 +1937,8 @@
 
   // app.js 的 init() 在本脚本之前执行，首次进入的视图钩子需要在这里补一次
   const startView = RA.view();
-  if (startView === 'library' || startView === 'graph' || startView === 'writing') {
+  if (startView === 'reader') ensureReaderView();
+  else if (startView === 'library' || startView === 'graph' || startView === 'writing') {
     loadPapers({ quiet: true });
   }
   if (startView === 'recommend') loadRecommend();
