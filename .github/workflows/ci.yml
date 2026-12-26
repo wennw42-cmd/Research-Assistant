@@ -46,6 +46,12 @@ jobs:
       - name: Run chart self-test
         working-directory: apps/api
         run: python -m app.chart --selftest
+      - name: Run future work self-test
+        working-directory: apps/api
+        run: python -m app.future_work --selftest
+      - name: Run diagram self-test
+        working-directory: apps/api
+        run: python -m app.diagram --selftest
       - name: Generate quantitative evaluation report
         working-directory: apps/api
         run: python -m app.evaluate --out ../../docs/EVALUATION.md --json-out ../../docs/evaluation_report.json

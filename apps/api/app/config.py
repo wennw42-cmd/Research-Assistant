@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str = "bge-m3"
     EMBEDDING_BASE_URL: str = ""
     EMBEDDING_API_KEY: str = ""
-    RERANK_MODEL: str = "bge-reranker-v2-m3"
+    RERANK_MODEL: str = "qwen3-rerank"
     RERANK_BASE_URL: str = ""
     # 检索后端：memory | qdrant | chroma | pgvector；auto 表示按是否配置远端 Key 选择
     VECTOR_STORE: str = "memory"

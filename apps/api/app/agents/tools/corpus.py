@@ -179,7 +179,7 @@ def _ensure_index() -> None:
 def hybrid_search(query: str, top_k: int = 6, doc_scope: list[str] | None = None) -> list[EvidenceCard]:
     """混合检索 = BM25 稀疏 + 伪稠密（字符 n-gram TF-IDF 余弦）→ 融合 → mock rerank。
 
-    真实系统中：稀疏用 pg 全文/pg_trgm，稠密用 BGE-M3，融合后用 bge-reranker-v2-m3 精排。
+    真实系统中：稀疏用 pg 全文/pg_trgm，稠密用 Qwen/BGE embedding，融合后用 Qwen3-Rerank / Cross-Encoder 精排。
     """
     _ensure_index()
     q_terms = Counter(_terms(query))

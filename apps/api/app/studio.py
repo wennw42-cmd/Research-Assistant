@@ -275,7 +275,11 @@ def _paper_from_arxiv(arxiv_id: str) -> rec.Paper:
     papers = rec.parse_arxiv_feed(raw)
     if not papers:
         raise StudioError(f"arXiv 上找不到 {arxiv_id}")
-    return papers[0]
+    paper = papers[0]
+    requested_version = re.search(r"v\d+$", arxiv_id.strip(), re.I)
+    if requested_version and not re.search(r"v\d+$", paper.arxiv_id, re.I):
+        paper.arxiv_id = f"{paper.arxiv_id}{requested_version.group(0).lower()}"
+    return paper
 
 
 def download_arxiv(arxiv_id: str) -> dict[str, Any]:
@@ -285,7 +289,8 @@ def download_arxiv(arxiv_id: str) -> dict[str, Any]:
         # 同主干但版本不同 → 照常下载，让两版并存以便对比
         want = re.search(r"[vV](\d+)$", paper.arxiv_id)
         have = re.search(r"[vV](\d+)$", existing.get("version") or existing.get("arxiv_id") or "")
-        if not (want and have) or want.group(1) == have.group(1):
+        same_version = bool(want and have and want.group(1) == have.group(1))
+        if not want or same_version:
             return {"created": False, "paper": existing, "arxiv": paper.arxiv_id,
                     "note": "库中已有该 arXiv 论文（同版本）"}
     try:
@@ -295,8 +300,10 @@ def download_arxiv(arxiv_id: str) -> dict[str, Any]:
     made = library.create_paper(f"{paper.arxiv_id}.pdf", pdf)
     meta = {"arxiv_title": paper.title, "arxiv_authors": paper.authors,
             "arxiv_categories": paper.categories, "arxiv_url": paper.url}
-    _merge_meta(made["paper"]["id"], meta, paper)
-    return {**made, "arxiv": paper.arxiv_id, "meta": meta}
+    pid = made["paper"]["id"]
+    _merge_meta(pid, meta, paper)
+    merged = library.get_paper(pid) or made["paper"]
+    return {**made, "paper": merged, "arxiv": paper.arxiv_id, "meta": meta}
 
 
 def _merge_meta(pid: str, extra: dict[str, Any], paper: rec.Paper | None = None) -> None:
@@ -333,9 +340,13 @@ def search_arxiv(title: str, *, max_results: int = 5, download: bool = False) ->
         raise StudioError("论文标题太短")
     query = f'ti:"{title[:300]}"'
     try:
-        papers = rec.fetch_arxiv(query, max_results=max(1, min(10, max_results)), days=0)
+        papers = rec.fetch_arxiv(
+            query, max_results=min(10, max(5, max_results * 2)), days=0, sort_by="relevance",
+        )
     except rec.FetchError as exc:
         raise StudioError(str(exc)) from None
+    # relevance 排序后再按标题相似度精排，避免同名新论文压过经典原始论文。
+    papers = sorted(papers, key=lambda p: library._title_sim(title, p.title), reverse=True)[:max_results]
     candidates = [{
         "arxiv_id": p.arxiv_id, "title": p.title, "authors": p.authors,
         "published": p.published, "abstract": p.abstract[:500], "url": p.url,
@@ -362,17 +373,15 @@ def download_references(paper_id: str, *, limit: int = 5) -> dict[str, Any]:
             skipped += 1
             continue
         try:
-            papers = rec.fetch_arxiv(f'ti:"{title[:240]}"', max_results=3, days=0)
+            papers = rec.fetch_arxiv(
+                f'ti:"{title[:240]}"', max_results=5, days=0, sort_by="relevance",
+            )
         except rec.FetchError as exc:
             results.append({"title": title, "status": "error", "error": str(exc)})
             break
-        best = None
-        for p in papers:
-            score = library._title_sim(title, p.title)
-            if score >= 0.82:
-                best = (p, score)
-                break
-        if not best:
+        scored = [(p, library._title_sim(title, p.title)) for p in papers]
+        best = max(scored, key=lambda item: item[1], default=None)
+        if not best or best[1] < 0.82:
             skipped += 1
             results.append({"title": title, "status": "not_found"})
             continue

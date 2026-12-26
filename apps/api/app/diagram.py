@@ -51,6 +51,7 @@ KIND_STYLE: dict[str, dict[str, str]] = {
 META_KEYS = {"title", "name", "description", "desc", "meta", "version"}
 
 EDGE_RE = re.compile(r"^(.*?)\s*(?:-->|->|→|⇒|=>)\s*(.*)$")
+EDGE_SPLIT_RE = re.compile(r"\s*(?:-->|->|→|⇒|=>)\s*")
 REL_RE = re.compile(
     r"^(.{1,28}?)\s+(?:调用|请求|访问|查询|读取|写入|连接到|连接|发送到|发送给|"
     r"发送|转发到|转发|依赖|calls?|requests?|accesses|queries|reads?|writes?|"
@@ -225,16 +226,30 @@ def _split_edge_label(text: str) -> tuple[str, str]:
 
 
 def _clauses(line: str) -> list[str]:
-    if EDGE_RE.search(line) or len(line) <= 40:
-        return [line]
     parts = [p.strip() for p in re.split(r"[。；;]", line) if p.strip()]
     out: list[str] = []
     for part in parts:
-        if len(part) <= 40:
+        if EDGE_RE.search(part) or len(part) <= 40:
             out.append(part)
         else:
             out.extend(p.strip() for p in re.split(r"[，,]", part) if p.strip())
     return out or [line]
+
+
+def _add_edge_chain(b: _Builder, text: str) -> bool:
+    """解析 A -> B -> C 或 A -> B: 访问 这样的链式连线。"""
+    parts = [p.strip() for p in EDGE_SPLIT_RE.split(text) if p.strip()]
+    if len(parts) < 2:
+        return False
+    prev, _ = _split_edge_label(parts[0])
+    added = False
+    for segment in parts[1:]:
+        dst, label = _split_edge_label(segment)
+        if prev and dst:
+            b.add_edge(prev, dst, label)
+            added = True
+        prev = dst
+    return added
 
 
 def _consume(b: _Builder, clause: str) -> None:
@@ -244,10 +259,7 @@ def _consume(b: _Builder, clause: str) -> None:
 
     m = EDGE_RE.match(s)
     if m:
-        src, rest = m.group(1).strip(), m.group(2).strip()
-        dst, label = _split_edge_label(rest)
-        if src and dst:
-            b.add_edge(src, dst, label)
+        if _add_edge_chain(b, s):
             return
 
     m = REL_RE.match(s)
@@ -378,12 +390,8 @@ def parse_structured(data: Any, title: str | None = None) -> Diagram:
 
     for item in edges_raw:
         if isinstance(item, str):
-            m = EDGE_RE.match(item)
-            if not m:
+            if not _add_edge_chain(b, item):
                 b.issues.append(f"忽略无法解析的连线：{item}")
-                continue
-            dst, label = _split_edge_label(m.group(2))
-            b.add_edge(m.group(1), dst, label, quiet=quiet_resolve, warn=bool(nodes_raw))
         elif isinstance(item, dict):
             a = (item.get("from") or item.get("source") or item.get("src")
                  or item.get("start") or "")
@@ -1024,6 +1032,11 @@ def _selftest() -> int:
     d = parse_arch("用户 -> API 网关: 发起请求\nAPI 网关 调用 检索服务\n检索服务 -> 向量数据库")
     ok("文本箭头生成 4 个节点", len(d.nodes) == 4, str([n.label for n in d.nodes]))
     ok("文本箭头生成 3 条连线", len(d.edges) == 3, str(len(d.edges)))
+    chained = parse_arch(
+        "用户 -> API 网关 -> 检索服务 -> 向量库；检索服务 -> 大模型 -> 答案"
+    )
+    ok("链式箭头生成 6 个节点", len(chained.nodes) == 6, str([n.label for n in chained.nodes]))
+    ok("链式箭头生成 5 条连线", len(chained.edges) == 5, str(len(chained.edges)))
     ok("边标签被解析", any(e.label == "发起请求" for e in d.edges))
     ok("中文关系动词被解析",
        any(e.src == "n2" and e.dst == "n3" for e in d.edges),

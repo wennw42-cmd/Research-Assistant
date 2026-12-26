@@ -211,9 +211,12 @@ def embed_texts(texts: Sequence[str], *, client: Any = None, model: str | None =
     if client is not None:
         try:
             out: list[list[float]] = []
-            for i in range(0, len(texts), batch):
+            # DashScope 的 OpenAI 兼容 embeddings 单次最多 20 条，超限会报 400。
+            effective_batch = 20 if "dashscope.aliyuncs.com" in (url or "") else batch
+            step = max(1, min(batch, effective_batch))
+            for i in range(0, len(texts), step):
                 resp = client.embeddings.create(model=model or "text-embedding-3-small",
-                                                input=texts[i:i + batch])
+                                                input=texts[i:i + step])
                 out += [d.embedding for d in resp.data]
             if len(out) == len(texts):
                 return [_norm(v) for v in out], "openai-compatible"

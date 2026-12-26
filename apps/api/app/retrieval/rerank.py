@@ -16,9 +16,32 @@ import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from app.retrieval.fusion import minmax
 from app.retrieval.types import Chunk, FusedHit
+
+
+def _dashscope_rerank_url(base_url: str) -> str:
+    """把 DashScope 兼容模式地址转换为原生 text-rerank 地址。"""
+    raw = (base_url or "").strip().rstrip("/")
+    if not raw:
+        return ""
+    parsed = urlsplit(raw)
+    host = (parsed.hostname or "").lower()
+    if not (host.endswith("dashscope.aliyuncs.com") or host.endswith("maas.aliyuncs.com")):
+        return ""
+    path = parsed.path.rstrip("/")
+    marker = "/services/rerank/text-rerank/text-rerank"
+    if marker in path:
+        return raw
+    if "/compatible-mode" in path:
+        path = path.split("/compatible-mode", 1)[0] + "/api/v1" + marker
+    elif path.endswith("/api/v1"):
+        path += marker
+    else:
+        path = "/api/v1" + marker
+    return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
 
 # 数值/单位：超参与硬件问题的硬信号。
 # 前后边界缺一不可：否则 "A100"/"CIFAR-100" 会被抽成数值 "100"，
@@ -166,12 +189,30 @@ class CrossEncoderReranker(Reranker):
 
     name = "cross-encoder"
 
-    def __init__(self, *, base_url: str = "", api_key: str = "", model: str = "bge-reranker-v2-m3",
+    def __init__(self, *, base_url: str = "", api_key: str = "", model: str = "",
                  timeout: float = 30.0, fallback: Reranker | None = None) -> None:
-        self.base_url = (base_url or os.getenv("RERANK_BASE_URL")
-                         or os.getenv("EMBEDDING_BASE_URL") or "").rstrip("/")
-        self.api_key = api_key or os.getenv("RERANK_API_KEY") or os.getenv("EMBEDDING_API_KEY") or ""
-        self.model = model or os.getenv("RERANK_MODEL") or "bge-reranker-v2-m3"
+        from app.config import get_settings
+
+        settings = get_settings()
+        self.base_url = (
+            base_url
+            or os.getenv("RERANK_BASE_URL")
+            or settings.RERANK_BASE_URL
+            or os.getenv("EMBEDDING_BASE_URL")
+            or settings.EMBEDDING_BASE_URL
+            or ""
+        ).rstrip("/")
+        self.api_key = (
+            api_key
+            or os.getenv("RERANK_API_KEY")
+            or os.getenv("EMBEDDING_API_KEY")
+            or settings.EMBEDDING_API_KEY
+            or settings.LLM_API_KEY
+            or ""
+        )
+        self.model = model or os.getenv("RERANK_MODEL") or settings.RERANK_MODEL or "qwen3-rerank"
+        if _dashscope_rerank_url(self.base_url) and self.model.lower().startswith("bge-"):
+            self.model = "qwen3-rerank"
         self.timeout = timeout
         self.fallback = fallback
         if not self.base_url or not self.api_key:
@@ -180,16 +221,29 @@ class CrossEncoderReranker(Reranker):
     def _call(self, query: str, documents: list[str]) -> list[float]:
         import httpx  # noqa: PLC0415
 
+        endpoint = _dashscope_rerank_url(self.base_url)
+        if endpoint:
+            payload = {
+                "model": self.model,
+                "input": {"query": query, "documents": documents},
+                "parameters": {"top_n": len(documents), "return_documents": False},
+            }
+        else:
+            endpoint = f"{self.base_url}/rerank"
+            payload = {"model": self.model, "query": query,
+                       "documents": documents, "top_n": len(documents)}
         with httpx.Client(timeout=self.timeout) as cli:
-            r = cli.post(f"{self.base_url}/rerank",
-                         headers={"Authorization": f"Bearer {self.api_key}"},
-                         json={"model": self.model, "query": query,
-                               "documents": documents, "top_n": len(documents)})
+            r = cli.post(
+                endpoint,
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                json=payload,
+            )
             r.raise_for_status()
             data: dict[str, Any] = r.json()
-        # 必须拿回**每条**文档的分数再自己排序：只要 top_n 条会让 index 错位
+        # DashScope 返回 output.results，Cohere 风格返回 results；都按 index 回填完整分数。
+        rows = (data.get("output") or {}).get("results") or data.get("results") or []
         scores = [0.0] * len(documents)
-        for row in data.get("results", []):
+        for row in rows:
             i = int(row.get("index", -1))
             if 0 <= i < len(scores):
                 scores[i] = float(row.get("relevance_score", row.get("score", 0.0)))

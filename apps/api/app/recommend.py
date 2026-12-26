@@ -72,6 +72,11 @@ _STOP = {
     "approaches", "paper", "study", "analysis", "based", "large", "towards",
     "toward", "results", "show", "we", "our", "they", "them", "also", "such",
     "two", "one", "use", "used", "using", "propose", "proposed",
+    "you", "your", "need", "needs", "best", "make", "makes", "making",
+    "give", "gives", "find", "finds", "well", "only", "first", "second", "third",
+    "among", "without", "within", "however", "therefore", "thus", "while", "which",
+    "who", "whom", "whose", "was", "were", "been", "being", "has", "have", "had",
+    "will", "would", "could", "should", "may", "might", "must", "do", "does", "did",
 }
 
 _GITHUB_RE = re.compile(
@@ -434,13 +439,15 @@ def build_arxiv_query(docs: list[LibraryDoc], days: int = 14) -> str:
     return query
 
 
-def _arxiv_url(query: str, max_results: int) -> str:
+def _arxiv_url(query: str, max_results: int, sort_by: str = "submittedDate") -> str:
+    allowed = {"submittedDate", "lastUpdatedDate", "relevance"}
+    sort_key = sort_by if sort_by in allowed else "submittedDate"
     params = urllib.parse.urlencode(
         {
             "search_query": query,
             "start": 0,
             "max_results": max(1, min(100, max_results)),
-            "sortBy": "submittedDate",
+            "sortBy": sort_key,
             "sortOrder": "descending",
         },
         quote_via=urllib.parse.quote_plus,
@@ -544,9 +551,15 @@ def parse_arxiv_feed(raw: bytes) -> list[Paper]:
     return _parse_atom_stdlib(raw)
 
 
-def fetch_arxiv(query: str, max_results: int = 20, days: int = 14, timeout: int = 30) -> list[Paper]:
+def fetch_arxiv(
+    query: str,
+    max_results: int = 20,
+    days: int = 14,
+    timeout: int = 30,
+    sort_by: str = "submittedDate",
+) -> list[Paper]:
     try:
-        raw = _http_get(_arxiv_url(query, max_results), timeout=timeout)
+        raw = _http_get(_arxiv_url(query, max_results, sort_by=sort_by), timeout=timeout)
     except Exception as e:  # noqa: BLE001
         raise FetchError(
             f"arXiv 拉取失败：{e}。可离线用 --candidates papers.json；"
@@ -556,7 +569,8 @@ def fetch_arxiv(query: str, max_results: int = 20, days: int = 14, timeout: int 
     if days and days > 0:
         cutoff = _now() - timedelta(days=days)
         papers = [p for p in papers if (_parse_dt(p.published) or datetime.min.replace(tzinfo=timezone.utc)) >= cutoff]
-    papers.sort(key=lambda p: (p.published, p.arxiv_id), reverse=True)
+    if sort_by != "relevance":
+        papers.sort(key=lambda p: (p.published, p.arxiv_id), reverse=True)
     return papers
 
 

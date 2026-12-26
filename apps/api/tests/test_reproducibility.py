@@ -118,10 +118,16 @@ def test_library_compare_versions_merges_reproducibility(monkeypatch) -> None:
         "doc_id": row["id"], "title": f"Paper {row['version']}", "abstract": "",
         "sections": [], "version": row["version"],
     })
-    monkeypatch.setattr(dedup, "compare_papers", lambda a, b, **kwargs: {
-        "verdict": "duplicate", "similarity": 0.9, "version_advice": "新版本更新",
-        "diff_summary": "旧 → 新：小幅修订", "diff_detail": [],
-    })
+    compare_kwargs = {}
+
+    def fake_compare(a, b, **kwargs):
+        compare_kwargs.update(kwargs)
+        return {
+            "verdict": "duplicate", "similarity": 0.9, "version_advice": "新版本更新",
+            "diff_summary": "旧 → 新：小幅修订", "diff_detail": [],
+        }
+
+    monkeypatch.setattr(dedup, "compare_papers", fake_compare)
     captured = {}
 
     def fake_repro(a, b, *, search_github=False, **kw):
@@ -137,6 +143,7 @@ def test_library_compare_versions_merges_reproducibility(monkeypatch) -> None:
     monkeypatch.setattr("app.reproducibility.compare_papers", fake_repro)
     out = library.compare_versions("p7", "p1", search_github=True)
     assert out["paper_ids"] == {"a": "p1", "b": "p7"}
+    assert "api_key" not in compare_kwargs and "base_url" not in compare_kwargs
     assert captured == {"a": "p1", "b": "p7", "search_github": True}
     assert out["diff_detail"][-1]["heading"] == "GitHub 复现性"
     assert "新版新增可核验仓库" in out["diff_summary"]

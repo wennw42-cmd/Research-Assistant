@@ -1160,7 +1160,7 @@ def compare_versions(pid: str, other_id: str, *, search_github: bool = False) ->
         a, b = b, a
     from app.agents.dedup import compare_papers
 
-    result = compare_papers(_doc_view(a), _doc_view(b), use_llm=False, api_key="", base_url="")
+    result = compare_papers(_doc_view(a), _doc_view(b), use_llm=False)
     result["paper_ids"] = {"a": a["id"], "b": b["id"]}
     try:
         from app import reproducibility
