@@ -2,8 +2,12 @@ name: Public Demo Uptime
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
+
+concurrency:
+  group: public-demo-uptime
+  cancel-in-progress: false
 
 jobs:
   health:
@@ -17,4 +21,10 @@ jobs:
             echo "PUBLIC_DEMO_URL is not configured; skipping."
             exit 0
           fi
-          curl -fsS --retry 3 --retry-delay 5 --max-time 20 "$PUBLIC_DEMO_URL/health"
+          BASE_URL="${PUBLIC_DEMO_URL%/}"
+          curl -fsS \
+            --retry 6 \
+            --retry-all-errors \
+            --retry-delay 10 \
+            --max-time 30 \
+            "$BASE_URL/health"

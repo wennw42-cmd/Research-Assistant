@@ -17,7 +17,7 @@
 | 文档与检索层 | PyMuPDF、XY-Cut 版式分析、Tesseract OCR、DocIR、Dense + BM25、RRF、Rerank、memory/Qdrant/Chroma/pgvector |
 | 模型与工具层 | DeepSeek 文本模型、Qwen-VL 视觉通道、Qwen Embedding、Function Calling 工具链、arXiv/Crossref/OpenAlex/S2/GitHub |
 | 图谱与写作层 | NetworkX PageRank/中心性/Louvain、Future Work 聚类去重、综述框架、CSV→Matplotlib/TikZ、BibTeX/LaTeX |
-| 运维与安全层 | Docker/Compose、Render 蓝图、SQLite/持久卷、健康检查、Prompt Injection 隔离、引用/数值 Guardrails、可选 Basic Auth |
+| 运维与安全层 | Docker/Compose、Render 免费优先蓝图（可选持久卷）、SQLite/本地存储、健康检查、Prompt Injection 隔离、引用/数值 Guardrails、可选 Basic Auth |
 
 更完整的设计说明见 [`ARCHITECTURE.md`](ARCHITECTURE.md)，最终技术文档见 [`output/pdf/Research_Assistant_Technical_Document_v1.1.pdf`](output/pdf/Research_Assistant_Technical_Document_v1.1.pdf)。
 
@@ -66,15 +66,16 @@ cp apps/api/.env.example apps/api/.env
 
 ## 公网部署
 
-> 当前状态：仓库已提供 Render 可选部署蓝图，但**尚未在 Render 创建在线实例**。当前临时演示地址来自本机 Cloudflare Quick Tunnel，不代表项目已经部署到 Render。
+> 当前状态：仓库已提供 Render 免费优先部署蓝图，但**尚未在 Render 创建在线实例**。当前临时演示地址来自本机 Cloudflare Quick Tunnel，不代表项目已经部署到 Render。
 
-仓库提供 [`render.yaml`](render.yaml) 作为可选部署蓝图（Docker + 5 GB 持久磁盘 + `/health` 检查）：
+仓库提供 [`render.yaml`](render.yaml) 作为免费优先部署蓝图（Render Free 单实例 + Docker + `/health` 检查，不附付费磁盘）：
 
 - 评审演示默认免登录，打开地址即可使用全部功能；
 - 如担心真实模型额度被滥用，可额外设置 `PUBLIC_DEMO_USER` / `PUBLIC_DEMO_PASSWORD`，两项非空时自动启用 Basic Auth；
-- Render 连接仓库后可按 Blueprint 创建稳定 HTTPS 地址，评审期间应使用常驻实例而非会自动休眠的免费套餐；
-- `.github/workflows/uptime.yml` 可每 10 分钟检查 `PUBLIC_DEMO_URL/health`；
-- 完整上线步骤与环境变量见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)。
+- Render 连接仓库后可按 Blueprint 创建固定 `https://*.onrender.com` 地址，不依赖本地电脑或家庭网络；
+- 免费实例闲置约 15 分钟会休眠，且本地数据为临时存储；部署后在 GitHub 配置 `PUBLIC_DEMO_URL`，`.github/workflows/uptime.yml` 会每 5 分钟访问 `/health` 保持唤醒；
+- 免费模式在重新部署、重启或长时间休眠后会丢失已上传文献；如需长期持久化和零休眠保障，可在控制台升级付费实例并挂载 `/app/data` 持久磁盘；
+- 完整上线步骤、环境变量和免费模式限制见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)。
 
 ## 官方 PDF 测试用例
 
@@ -98,7 +99,7 @@ python scripts/import_official_pdfs.py \
 | 文档解析 | 单/双栏 PDF、标题树、公式/表格/图片区块、扫描件 OCR、541 页长文档流式解析 |
 | 文献工作流 | 文献库、语义去重与 v1/v7 版本差异 + GitHub 复现性联合报告、KaTeX 公式排版双语阅读器、引用图谱、综述与 Future Work、推荐、写作与 CSV→Matplotlib/TikZ 图表 |
 | 模型能力 | 学术翻译、通用问答、图片理解、文生图、语音交互（浏览器 Web Speech API） |
-| 可复现性 | 81 项离线测试、Ruff + ESLint 静态检查、Docker 镜像（内置 Tesseract 中英文语言包）、Render 可选部署蓝图（尚未在线部署） |
+| 可复现性 | 81 项离线测试、Ruff + ESLint 静态检查、Docker 镜像（内置 Tesseract 中英文语言包）、Render 免费优先部署蓝图（可选升级持久卷；尚未在线部署） |
 
 ## 赛题硬性用例
 

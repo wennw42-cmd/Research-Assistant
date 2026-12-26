@@ -3,7 +3,7 @@ services:
     name: research-assistant
     runtime: docker
     region: singapore
-    plan: 0.5c-512mb
+    plan: free
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
     autoDeploy: true
@@ -50,7 +50,11 @@ services:
         value: chi_sim+eng
       - key: AGENT_HITL
         value: "false"
-    disk:
-      name: research-data
-      mountPath: /app/data
-      sizeGB: 5
+      - key: AGENT_MAX_PARALLEL
+        value: "2"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
