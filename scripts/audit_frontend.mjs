@@ -219,8 +219,18 @@ async function dynamicAudit(browser, papers, sharedPageOptions = {}) {
     await page.click('#graphBuild');
     try { await page.waitForSelector('#graphSvg .graph-node', { timeout: 12000 }); } catch { /* 无节点仍检查版面 */ }
     await record('citation-graph', '/#graph');
+
+    await page.click('#graphFuture');
+    try {
+      await page.waitForFunction(() => {
+        const box = document.querySelector('#graphOutput');
+        return box && !box.hidden && (box.textContent || '').includes('Future Work（');
+      }, null, { timeout: 15000 });
+    } catch { /* 空结果或接口异常仍记录页面错误与版面 */ }
+    await record('citation-future-work', '/#graph');
   } else {
     await record('citation-graph', '/#graph', { skipped: true });
+    await record('citation-future-work', '/#graph', { skipped: true });
   }
 
   // CSV → Matplotlib 预览 + TikZ
@@ -325,7 +335,7 @@ async function main() {
     generated_at: new Date().toISOString(),
     viewports: VIEWPORTS.map(([name, size]) => ({ name, ...size })),
     pages: pages.map(([name, pathname]) => ({ name, path: pathname })),
-    dynamic_flows: ['version-compare', 'citation-graph', 'csv-chart', 'agent-stream-anchor'],
+    dynamic_flows: ['version-compare', 'citation-graph', 'citation-future-work', 'csv-chart', 'agent-stream-anchor'],
     checks: [
       'document horizontal overflow', 'element overflow', 'accessible names',
       '32px hit areas', '10.5px minimum text', 'active mobile nav visibility',
