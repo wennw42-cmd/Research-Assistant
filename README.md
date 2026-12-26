@@ -66,7 +66,9 @@ cp apps/api/.env.example apps/api/.env
 
 ## 公网部署
 
-仓库提供 [`render.yaml`](render.yaml)（Docker + 5 GB 持久磁盘 + `/health` 检查）：
+> 当前状态：仓库已提供 Render 可选部署蓝图，但**尚未在 Render 创建在线实例**。当前临时演示地址来自本机 Cloudflare Quick Tunnel，不代表项目已经部署到 Render。
+
+仓库提供 [`render.yaml`](render.yaml) 作为可选部署蓝图（Docker + 5 GB 持久磁盘 + `/health` 检查）：
 
 - 评审演示默认免登录，打开地址即可使用全部功能；
 - 如担心真实模型额度被滥用，可额外设置 `PUBLIC_DEMO_USER` / `PUBLIC_DEMO_PASSWORD`，两项非空时自动启用 Basic Auth；
@@ -96,7 +98,7 @@ python scripts/import_official_pdfs.py \
 | 文档解析 | 单/双栏 PDF、标题树、公式/表格/图片区块、扫描件 OCR、541 页长文档流式解析 |
 | 文献工作流 | 文献库、语义去重与 v1/v7 版本差异 + GitHub 复现性联合报告、KaTeX 公式排版双语阅读器、引用图谱、综述与 Future Work、推荐、写作与 CSV→Matplotlib/TikZ 图表 |
 | 模型能力 | 学术翻译、通用问答、图片理解、文生图、语音交互（浏览器 Web Speech API） |
-| 可复现性 | 81 项离线测试、Ruff + ESLint 静态检查、Docker 镜像（内置 Tesseract 中英文语言包）、Render 部署蓝图与持久化卷 |
+| 可复现性 | 81 项离线测试、Ruff + ESLint 静态检查、Docker 镜像（内置 Tesseract 中英文语言包）、Render 可选部署蓝图（尚未在线部署） |
 
 ## 赛题硬性用例
 

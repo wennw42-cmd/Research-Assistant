@@ -1,5 +1,7 @@
 # 公网部署与评审期可用性
 
+> 当前状态：本文档是上线操作指南，**不代表项目已经在 Render 上线**。仓库中的 `render.yaml` 只是可复用的部署模板；目前还没有创建 Render 实例，临时演示地址来自本机 Cloudflare Quick Tunnel。
+
 ## 目标
 
 - 公网 HTTPS 稳定地址；
@@ -10,7 +12,7 @@
 
 ## 推荐方案：Render Web Service（Docker + 持久磁盘）
 
-仓库已提供 [`render.yaml`](../render.yaml)，连接 GitHub 仓库后可按 Blueprint 创建：
+仓库已提供 [`render.yaml`](../render.yaml) 作为可选部署蓝图；连接 GitHub 仓库后可按 Blueprint 创建：
 
 1. Render 控制台选择 **New → Blueprint**，连接仓库；
 2. 确认服务区域（默认 `singapore`）、Dockerfile 和 `/health` 健康检查；
