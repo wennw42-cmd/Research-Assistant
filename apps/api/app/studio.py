@@ -27,6 +27,7 @@ from app.citation_audit import guess_title
 from app.citation_graph import build_result
 from app.diagram import generate as diagram_generate
 from app.future_work import analyze as future_analyze
+from app.future_work import extract_future_sentences
 from app.graph_survey import generate as survey_generate
 from app.paper_draft import generate as draft_generate
 
@@ -38,6 +39,15 @@ _STOP = {
     "the", "and", "for", "with", "from", "that", "this", "are", "was", "were", "using",
     "based", "paper", "method", "model", "approach", "results", "study", "learning",
 }
+_FUTURE_HEADING_RE = re.compile(
+    r"future\s*(?:work|research|directions?|outlook)|未来工作|研究展望|后续工作|未来研究方向",
+    re.I,
+)
+_CONCLUSION_HEADING_RE = re.compile(
+    r"conclusions?|concluding\s+remarks?|closing\s+remarks?|结论|总结|结语",
+    re.I,
+)
+_REFERENCE_HEADING_RE = re.compile(r"references?|bibliography|参考文献", re.I)
 
 
 class StudioError(ValueError):
@@ -128,20 +138,51 @@ def survey(paper_ids: Iterable[str] | None = None, *, topic: str = "") -> dict[s
     return result
 
 
-def _section_text(reader: dict[str, Any], pattern: str) -> str:
+def _section_text(reader: dict[str, Any], pattern: re.Pattern[str]) -> str:
     blocks = reader.get("blocks") or []
     parts: list[str] = []
     active: int | None = None
     for b in blocks:
         if b.get("type") == "heading":
+            level = int(b.get("level") or 1)
+            heading = b.get("text") or ""
             if active is not None:
-                break
-            if re.search(pattern, b.get("text") or "", re.I):
-                active = int(b.get("level") or 1)
+                if level <= active:
+                    break
+                continue
+            if pattern.search(heading):
+                active = level
             continue
-        if active is not None and b.get("type") == "paragraph":
+        if active is not None and b.get("type") in ("paragraph", "list_item"):
             parts.append((b.get("text") or "").strip())
     return "\n".join(x for x in parts if x).strip()
+
+
+def _body_future_sentences(reader: dict[str, Any]) -> list[str]:
+    out: list[str] = []
+    for block in reader.get("blocks") or []:
+        btype = block.get("type")
+        if btype == "heading" and _REFERENCE_HEADING_RE.search(block.get("text") or ""):
+            break
+        if btype in ("paragraph", "list_item"):
+            out.extend(extract_future_sentences(block.get("text") or ""))
+    return out
+
+
+def _merge_future_texts(parts: Iterable[str]) -> str:
+    seen: set[str] = set()
+    merged: list[str] = []
+    for part in parts:
+        for line in str(part or "").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            key = re.sub(r"\s+", " ", line).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append(line)
+    return "\n".join(merged)
 
 
 def future_work(paper_ids: Iterable[str] | None = None) -> dict[str, Any]:
@@ -152,14 +193,17 @@ def future_work(paper_ids: Iterable[str] | None = None) -> dict[str, Any]:
             reader = _reader(p["id"])
         except library.LibraryError:
             continue
-        future = _section_text(reader, r"future\s*(work|direction|research)|未来工作|展望|后续工作")
-        conclusion = _section_text(reader, r"conclusion|conclusions|结论|总结")
-        if not future and not conclusion:
+        future = _section_text(reader, _FUTURE_HEADING_RE)
+        conclusion = _section_text(reader, _CONCLUSION_HEADING_RE)
+        conclusion_future = extract_future_sentences(conclusion)
+        body_future = [] if (future or conclusion_future) else _body_future_sentences(reader)
+        future_text = _merge_future_texts([future, *conclusion_future, *body_future])
+        if not future_text and not conclusion:
             continue
         items.append({
             "id": p["id"], "title": p["title"], "year": p.get("year"),
             "date": str(p.get("year") or ""), "abstract": p.get("abstract") or "",
-            "future_work": future, "conclusion": conclusion,
+            "future_work": future_text, "conclusion": conclusion,
         })
     if not items:
         raise StudioError("这些文献中没有找到 Future Work / Conclusion 段落")

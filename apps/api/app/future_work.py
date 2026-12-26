@@ -165,9 +165,12 @@ class Cluster:
 
 _BULLET_RE = re.compile(r"^\s*(?:[-–—•·*]+|\d+[.)、]|[（(]\d+[)）])\s*")
 _ADMIN_RE = re.compile(
-    r"\b(?:release|publish|make\s+(?:the\s+)?(?:code|data)\s+public|"
-    r"open[- ]source\s+(?:the\s+)?(?:code|data)|journal\s+version|extended\s+version)\b"
-    r"|(?:开源|公开|发布)(?:代码|数据|模型)",
+    r"\b(?:release|publish|"
+    r"open[- ]source\s+(?:the\s+)?(?:code|data|models?)|"
+    r"(?:journal|extended)\s+version)\b"
+    r"|\bmake\b.{0,80}\b(?:code|data|models?|implementation)\b.{0,80}\b(?:public|available)\b"
+    r"|(?:开源|公开|发布)(?:代码|数据|模型)"
+    r"|(?:代码|数据|模型)(?:将|会|已)?(?:开源|公开|发布|提供)",
     re.I,
 )
 _META_RE = re.compile(
@@ -248,6 +251,19 @@ def _clean_point(raw: str) -> str:
         flags=re.I,
     )
     text = re.sub(r"[，,;；\s]*?(?:留待|作为)(?:未来工作|后续工作).*$", "", text)
+    text = re.sub(
+        r"\s+(?:in|for)\s+(?:the\s+)?future(?:\s+(?:work|research|studies))?\s*[.!?。！？]?$",
+        "",
+        text,
+        flags=re.I,
+    )
+    text = re.sub(
+        r"\s+is\s+(?:another|a)\s+(?:future\s+|research\s+)?"
+        r"(?:goal|direction|objective|topic)s?\s+of\s+ours.*$",
+        "",
+        text,
+        flags=re.I,
+    )
     text = text.strip(" \t\r\n-–—•·*;；,，")
     min_len = 4 if re.search(r"[一-鿿]", text) else 6
     if len(text) < min_len:
@@ -316,6 +332,45 @@ def _split_future_text(text: str) -> list[str]:
                 item = _clean_point(part)
                 if item:
                     out.append(item)
+    return out
+
+
+_FUTURE_CUE_RE = re.compile(
+    r"\bfuture\s+(?:work|research|studies)\b"
+    r"|\b(?:we\s+)?(?:plan|intend|aim|hope|would\s+like)\s+to\b"
+    r"|\bwe\s+will\s+(?:investigate|explore|extend|evaluate|study|address|"
+    r"develop|test|apply|examine|consider|focus)\b"
+    r"|\b(?:is|are|remains?)\s+(?:left\s+)?(?:for|as)\s+future\s+(?:work|research)\b"
+    r"|\b(?:another|a)\s+(?:future\s+|research\s+)?(?:goal|direction|objective|topic)s?\s+of\s+ours\b"
+    r"|未来工作|后续工作|未来研究"
+    r"|我们(?:将|计划|拟|希望)"
+    r"|有待(?:进一步)?(?:研究|探索|解决|验证)",
+    re.I,
+)
+_THIRD_PARTY_RE = re.compile(
+    r"\b(?:they|their|authors?|prior|previous|existing|related)\b",
+    re.I,
+)
+
+
+def extract_future_sentences(text: str) -> list[str]:
+    """从 Conclusion 或正文段落中提取作者明确提出的未来工作句。"""
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in _sentences(text or ""):
+        sentence = raw.strip()
+        if not sentence or not _FUTURE_CUE_RE.search(sentence):
+            continue
+        if _THIRD_PARTY_RE.search(sentence) and not re.search(r"\bwe\b", sentence, re.I):
+            continue
+        cleaned = _clean_point(sentence)
+        if not cleaned:
+            continue
+        key = re.sub(r"\s+", " ", cleaned).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(cleaned)
     return out
 
 
@@ -427,6 +482,7 @@ STOPWORDS = {
     "providing", "require", "requiring", "need", "needs", "important", "significant",
     "future", "recent", "current", "existing", "given", "make", "making", "show",
     "showing", "demonstrate", "demonstrating", "achieve", "achieving",
+    "evaluate", "evaluating", "evaluated", "apply", "applying", "available", "soon",
     "input", "inputs", "reduce", "reducing", "lower", "lowering", "under", "over",
     # 中文 bigram 常见虚词/泛词
     "未来", "工作", "方向", "方法", "模型", "数据", "研究", "问题", "挑战", "任务",
@@ -500,19 +556,29 @@ def _sim_weights(points: Sequence[Point], idf: dict[str, float]) -> dict[str, fl
     return {t: (idf.get(t, 1.0) if c >= 2 else 0.0) for t, c in df.items()}
 
 
-def _sim(a: set[str], b: set[str], idf: dict[str, float]) -> float:
-    """IDF 加权重叠系数：共享词的权重 / 较短一方的权重。"""
+def _sim(a: set[str], b: set[str], idf: dict[str, float], *, cap_single: bool = True) -> float:
+    """IDF 加权重叠系数：共享词的权重 / 较短一方的权重。
+
+    只有一个共享词时最高只给 0.45，避免 evaluate/model 这类泛词把两个
+    不同方向误合并；聚类阈值默认 0.55，因此至少需要两个有效共享词。
+    """
     if not a or not b:
         return 0.0
     shared = a & b
     if not shared:
         return 0.0
-    num = sum(idf.get(t, 1.0) for t in shared)
+    shared_positive = [t for t in shared if idf.get(t, 1.0) > 0]
+    if not shared_positive:
+        return 0.0
+    num = sum(idf.get(t, 1.0) for t in shared_positive)
     den = min(
-        sum(idf.get(t, 1.0) for t in a),
-        sum(idf.get(t, 1.0) for t in b),
+        sum(max(0.0, idf.get(t, 1.0)) for t in a),
+        sum(max(0.0, idf.get(t, 1.0)) for t in b),
     )
-    return num / den if den else 0.0
+    if not den:
+        return 0.0
+    score = num / den
+    return min(score, 0.45) if cap_single and len(shared_positive) == 1 else score
 
 
 def _anchors(tokens: set[str], idf: dict[str, float], limit: int = 6) -> set[str]:
@@ -619,7 +685,7 @@ def _paper_restates(paper: Paper, cluster: Cluster, idf: dict[str, float]) -> bo
     core = _cluster_core_tokens(cluster)
     for text in paper.future_texts:
         for idea in _split_future_text(text):
-            if _sim(_tokens(idea), core, idf) >= 0.6:
+            if _sim(_tokens(idea), core, idf, cap_single=False) >= 0.6:
                 return True
     return False
 
@@ -1064,6 +1130,31 @@ def _selftest() -> int:
         )) == 3,
     )
     ok("中文未来工作可抽取", "多语言" in _clean_point("未来工作包括：将方法扩展到多语言场景。"))
+    ok(
+        "清理句尾 in future work",
+        _clean_point("We plan to investigate this approach further in future work.").lower()
+        == "investigate this approach further",
+    )
+    ok(
+        "过滤代码可用性声明",
+        _clean_point("We intend to make the code we used to train and evaluate our models available soon.") == "",
+    )
+    ok(
+        "清理 another research goal 句尾",
+        _clean_point("Making generation less sequential is another research goals of ours.").lower()
+        == "making generation less sequential",
+    )
+    ok(
+        "从结论句抽取未来工作",
+        any(
+            "adaptive sparsity" in item
+            for item in extract_future_sentences("Future work will evaluate adaptive sparsity on multilingual corpora.")
+        ),
+    )
+    ok(
+        "忽略他人未来工作提及",
+        not extract_future_sentences("The authors leave multilingual evaluation for future work."),
+    )
 
     # 日期
     ok("日期 年-月", parse_date("2023-05").label == "2023-05")
@@ -1143,6 +1234,22 @@ def _selftest() -> int:
     }
     un_out = analyze(unrelated)
     ok("无关方向不合并", len(un_out["open_directions"]) == 2, str(un_out["open_directions"]))
+
+    single_shared = analyze(
+        {
+            "papers": [
+                {"id": "a", "title": "A", "date": "2021-01",
+                 "future_work": "adaptive sparsity for long documents"},
+                {"id": "b", "title": "B", "date": "2021-02",
+                 "future_work": "adaptive quantization for edge devices"},
+            ]
+        }
+    )
+    ok(
+        "单个共享词不把不同方向合并",
+        len(single_shared["open_directions"]) == 2,
+        str(single_shared["open_directions"]),
+    )
 
     # 空输入 / 无 future work
     empty = analyze({"papers": []})

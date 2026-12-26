@@ -1037,10 +1037,14 @@
     return Array.from(S.selected);
   }
 
+  function graphSelectionIds() {
+    const selected = selectedPaperIds();
+    return selected.length ? selected : readyPapers().map((p) => p.id);
+  }
+
   async function buildGraph() {
-    let ids = selectedPaperIds();
-    if (!ids.length) ids = readyPapers().map((p) => p.id);   // 未勾选时用全部已解析文献
-    if (ids.length < 2) { toast('至少勾选 2 篇已解析文献', true); return; }
+    const ids = graphSelectionIds();
+    if (ids.length < 2) { toast('至少需要 2 篇已解析文献', true); return; }
     const btn = $('#graphBuild');
     btn.disabled = true;
     try {
@@ -1159,11 +1163,14 @@
     renderKeystone(data.keystone || []);
     renderPeripheral(data.peripheral || []);
     renderCommunities(meta.communities || []);
+    const box = $('#graphOutput');
     if ((meta.warnings || []).length) {
-      const box = $('#graphOutput');
       box.hidden = false;
       box.replaceChildren(el('h3', { text: '图谱提示' }),
         ...meta.warnings.map((w) => el('p', { class: 'warning', text: w })));
+    } else {
+      box.hidden = true;
+      box.replaceChildren();
     }
   }
 
@@ -1229,12 +1236,34 @@
     }
   }
 
+  function citationLine(prefix, text) {
+    const line = el('p', { class: 'hint' }, prefix);
+    const source = String(text || '—');
+    const re = /\[@([^\]]+)\]/g;
+    let last = 0;
+    let matched = false;
+    for (const match of source.matchAll(re)) {
+      matched = true;
+      if (match.index > last) line.append(document.createTextNode(source.slice(last, match.index)));
+      line.append(el('button', {
+        type: 'button', class: 'cite', text: `@${match[1]}`, title: '打开对应文献',
+        onclick: () => openReader(match[1]),
+      }));
+      last = match.index + match[0].length;
+    }
+    if (!matched) line.append(document.createTextNode(source));
+    else if (last < source.length) line.append(document.createTextNode(source.slice(last)));
+    return line;
+  }
+
   async function graphAction(kind) {
-    const ids = selectedPaperIds();
-    if (!ids.length) { toast('先勾选文献', true); return; }
+    const ids = graphSelectionIds();
+    if (!ids.length) { toast('没有已解析文献', true); return; }
+    const button = kind === 'survey' ? $('#graphSurvey') : $('#graphFuture');
     const out = $('#graphOutput');
     out.hidden = false;
     out.replaceChildren(emptyNote('生成中…', '基于库内摘要与原文，不引入材料外内容。'));
+    button.disabled = true;
     try {
       const data = await api(`/api/graph/${kind}`, { method: 'POST', body: JSON.stringify({ paper_ids: ids }) });
       out.replaceChildren();
@@ -1247,11 +1276,26 @@
       } else {
         const open = data.open_directions || [];
         const resolved = data.resolved || [];
-        out.append(el('h2', { text: `Future Work（${open.length} 个开放方向）` }));
+        const stats = data.stats || {};
+        out.append(
+          el('h2', { text: `Future Work（${open.length} 个开放方向）` }),
+          el('p', {
+            class: 'hint',
+            text: `检查 ${stats.papers ?? 0} 篇文献，${stats.with_future ?? 0} 篇含可提取的 Future Work；已解决 ${resolved.length} 个方向。`,
+          }),
+        );
+        if (!open.length) {
+          out.append(emptyNote(
+            resolved.length ? '当前没有仍开放的方向' : '没有提取得出 Future Work 方向',
+            resolved.length
+              ? '下面的方向已被后续论文或人工进展证据覆盖。'
+              : '请选择包含 Future Work、Conclusion 或明确“we plan to…”表述的已解析文献。',
+          ));
+        }
         for (const item of open) {
           out.append(el('article', { class: 'rank-row' },
             el('strong', { text: item.idea }),
-            el('p', { class: 'hint', text: `来源：${item.source || '—'}` }),
+            citationLine('来源：', item.source),
             el('p', { class: 'hint', text: `为何仍未解决：${item.why_open || '—'}` }),
             el('p', { class: 'hint', text: `可行切入点：${item.angle || '—'}` })));
         }
@@ -1259,12 +1303,15 @@
           out.append(el('h3', { text: '已被后续工作解决' }));
           for (const item of resolved) {
             out.append(el('div', { class: 'rank-row' },
-              el('strong', { text: item.idea }), el('p', { class: 'hint', text: item.solved_by })));
+              el('strong', { text: item.idea }),
+              citationLine('解决者：', item.solved_by)));
           }
         }
       }
     } catch (error) {
       out.replaceChildren(el('p', { class: 'warning', text: error.message }));
+    } finally {
+      button.disabled = false;
     }
   }
 
