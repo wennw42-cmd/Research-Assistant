@@ -3,7 +3,7 @@ services:
     name: research-assistant
     runtime: docker
     region: singapore
-    plan: starter
+    plan: 0.5c-512mb
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
     autoDeploy: true
@@ -13,15 +13,33 @@ services:
       - key: LLM_API_KEY
         sync: false
       - key: LLM_BASE_URL
-        value: https://dashscope.aliyuncs.com/compatible-mode/v1
+        value: https://api.deepseek.com/v1
       - key: LLM_MODEL
-        value: qwen-plus
-      - key: VECTOR_STORE
-        value: memory
+        value: deepseek-chat
+      - key: VISION_MODEL
+        value: qwen2-vl-plus
+      - key: VISION_FALLBACK_MODEL
+        value: qwen3-vl-plus
+      - key: VISION_BASE_URL
+        value: https://dashscope.aliyuncs.com/compatible-mode/v1
+      - key: VISION_API_KEY
+        sync: false
+      - key: IMAGE_MODEL
+        value: wanx2.1-t2i-turbo
+      - key: IMAGE_API_BASE
+        value: https://dashscope.aliyuncs.com/api/v1
+      - key: EMBEDDING_MODEL
+        value: qwen3.7-text-embedding
+      - key: EMBEDDING_BASE_URL
+        value: https://dashscope.aliyuncs.com/compatible-mode/v1
+      - key: EMBEDDING_API_KEY
+        sync: false
       - key: EMBEDDING_BACKEND
         value: auto
       - key: RERANK_BACKEND
         value: auto
+      - key: VECTOR_STORE
+        value: memory
       - key: SQLITE_PATH
         value: /app/data/research_assistant.db
       - key: LIBRARY_PATH

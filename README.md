@@ -6,6 +6,21 @@
 
 面向科研阅读、论证与写作的全栈 AI Agent 工作台。后端使用 FastAPI + LangGraph，前端包含零构建科研工作台与 TypeScript 对比阅读器；默认 `mock` 模式可离线运行，配置任意 OpenAI 兼容接口即可切换真实模型。
 
+## 技术架构
+
+系统采用“前端工作台 + FastAPI 服务 + LangGraph Multi-Agent + 文档/RAG/图谱能力层”的分层架构：
+
+| 层次 | 主要实现 |
+|---|---|
+| 前端交互层 | 零构建科研工作台、TypeScript/Vite 对比阅读器、KaTeX、SVG 引用图谱、SSE Agent 轨迹 |
+| 服务与编排层 | FastAPI、REST、SSE `/chat/stream`、Supervisor 路由、DAG Planner、并发 Executor、Verifier/Reflector、HITL |
+| 文档与检索层 | PyMuPDF、XY-Cut 版式分析、Tesseract OCR、DocIR、Dense + BM25、RRF、Rerank、memory/Qdrant/Chroma/pgvector |
+| 模型与工具层 | DeepSeek 文本模型、Qwen-VL 视觉通道、Qwen Embedding、Function Calling 工具链、arXiv/Crossref/OpenAlex/S2/GitHub |
+| 图谱与写作层 | NetworkX PageRank/中心性/Louvain、Future Work 聚类去重、综述框架、CSV→Matplotlib/TikZ、BibTeX/LaTeX |
+| 运维与安全层 | Docker/Compose、Render 蓝图、SQLite/持久卷、健康检查、Prompt Injection 隔离、引用/数值 Guardrails、可选 Basic Auth |
+
+更完整的设计说明见 [`ARCHITECTURE.md`](ARCHITECTURE.md)，最终技术文档见 [`output/pdf/Research_Assistant_Technical_Document_v1.1.pdf`](output/pdf/Research_Assistant_Technical_Document_v1.1.pdf)。
+
 ## 一键启动
 
 ### Docker Compose（推荐给评审 / 部署环境）
@@ -34,6 +49,20 @@ python -m app.server
 ```
 
 打开 <http://localhost:8000/>。密钥只放入环境变量或本地 `apps/api/.env`，不要提交真实 key。
+
+## 环境配置
+
+- 环境变量模板：[`apps/api/.env.example`](apps/api/.env.example)。复制为 `apps/api/.env` 后按需填写；默认 `mock` 模式无需任何 Key 即可离线运行。
+- Python 运行依赖：[`apps/api/requirements.txt`](apps/api/requirements.txt)；开发/静态检查依赖：[`apps/api/requirements-dev.txt`](apps/api/requirements-dev.txt)（含 Ruff）。
+- 前端依赖与锁文件：[`apps/web/compare/package.json`](apps/web/compare/package.json)、[`apps/web/compare/package-lock.json`](apps/web/compare/package-lock.json)。
+- 容器环境：[`Dockerfile`](Dockerfile)、[`docker-compose.yml`](docker-compose.yml)；生产蓝图：[`render.yaml`](render.yaml)。
+
+```bash
+cp apps/api/.env.example apps/api/.env
+# 离线演示不需要改 Key；使用真实模型时再填写 LLM/VISION/EMBEDDING Key
+```
+
+真实 Key 只放在本地 `.env` 或云平台 Secret 中，`.env` 已被 `.gitignore` 忽略，不会提交到 Git。
 
 ## 公网部署
 
@@ -100,6 +129,20 @@ ARCHITECTURE.md 系统架构、关键决策与风险预案
 ```
 
 更完整的算法参数、接口清单与实测数据见 [`apps/api/README.md`](apps/api/README.md)。
+
+## 团队信息
+
+| 项目 | 信息 |
+|---|---|
+| 团队名称 | Research Assistant 项目组 |
+| GitHub 维护者 | `wennw42-cmd` |
+| 参赛单位 / 学校 | 合肥大学 |
+| 项目负责人 | 魏尊喜 |
+| Agent / RAG 算法 | 魏尊喜 |
+| 后端 / 文档解析 | 魏尊喜 |
+| 前端 / 可视化与测试 | 魏尊喜 |
+
+> 本项目由合肥大学魏尊喜完成，覆盖架构设计、Agent/RAG 算法、后端解析、前端交互与测试。
 
 ## 界面预览
 

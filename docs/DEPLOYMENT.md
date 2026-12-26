@@ -15,23 +15,39 @@
 1. Render 控制台选择 **New → Blueprint**，连接仓库；
 2. 确认服务区域（默认 `singapore`）、Dockerfile 和 `/health` 健康检查；
 3. 在环境变量中填写：
-   - `LLM_PROVIDER=openai_compatible`
-   - `LLM_API_KEY`（Secret）
-   - `LLM_BASE_URL`、`LLM_MODEL`
-   - 如启用 Qdrant/Chroma/pgvector，再填写对应连接信息；
-   - `PUBLIC_DEMO_USER`、`PUBLIC_DEMO_PASSWORD` 默认可留空（免登录）；仅在需要防止额度滥用时设置；
+   - 文本通道：`LLM_API_KEY`（DeepSeek Secret）、`LLM_BASE_URL=https://api.deepseek.com/v1`、`LLM_MODEL=deepseek-chat`
+   - 视觉通道：`VISION_API_KEY`（百炼 Secret）、`VISION_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1`、`VISION_MODEL=qwen2-vl-plus`、`VISION_FALLBACK_MODEL=qwen3-vl-plus`
+   - Embedding：`EMBEDDING_API_KEY`（百炼 Secret）、`EMBEDDING_BASE_URL`、`EMBEDDING_MODEL=qwen3.7-text-embedding`
+   - `PUBLIC_DEMO_USER`、`PUBLIC_DEMO_PASSWORD` 默认可留空（免登录）；仅在需要防止额度滥用时设置
 4. 确认挂载 5 GB 持久磁盘到 `/app/data`；
 5. 部署后打开 Render 提供的 `https://*.onrender.com` 地址，先访问 `/health`，再检查首页；仅当启用了 Basic Auth 时使用测试账号登录。
 
 > 免费实例会休眠，不满足“评审期间保持可用”；生产演示应选择常驻实例并保持 `min instances = 1`。
+
+### 费用参考（以 Render 当前公开价格为准）
+
+- 常驻计算：`0.5c-512mb` 约 `$7/月`；`1c-2g` 约 `$25/月`。
+- 持久磁盘：`$0.25/GB/月`，5GB 约 `$1.25/月`。
+- 轻量演示可选 `0.5c-512mb`，总计约 `$8.25/月`；如果评审会跑 500+ 页长文、OCR 和并发请求，建议选 `1c-2g`，总计约 `$26.25/月`，避免 512MB 内存吃紧。
+- 新账号可能获得平台赠送额度，实际抵扣和税费以 Render 结算页为准。
 
 ## 关键环境变量
 
 ```env
 LLM_PROVIDER=openai_compatible
 LLM_API_KEY=***
-LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-LLM_MODEL=qwen-plus
+LLM_BASE_URL=https://api.deepseek.com/v1
+LLM_MODEL=deepseek-chat
+
+VISION_MODEL=qwen2-vl-plus
+VISION_FALLBACK_MODEL=qwen3-vl-plus
+VISION_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+VISION_API_KEY=***
+
+EMBEDDING_MODEL=qwen3.7-text-embedding
+EMBEDDING_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+EMBEDDING_API_KEY=***
+
 SQLITE_PATH=/app/data/research_assistant.db
 LIBRARY_PATH=/app/data/library
 VECTOR_STORE=memory
