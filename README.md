@@ -24,7 +24,7 @@
 | 图谱与写作层 | NetworkX PageRank/中心性/Louvain、Future Work 聚类去重、综述框架、CSV→Matplotlib/TikZ、BibTeX/LaTeX |
 | 运维与安全层 | Docker/Compose、SQLite/本地存储、健康检查、Prompt Injection 隔离、引用/数值 Guardrails、可选 Basic Auth |
 
-更完整的设计说明见 [`ARCHITECTURE.md`](ARCHITECTURE.md)，最终技术文档见 [`output/pdf/Research_Assistant_Technical_Document_v1.1.pdf`](output/pdf/Research_Assistant_Technical_Document_v1.1.pdf)。
+更完整的设计说明见 [`ARCHITECTURE.md`](ARCHITECTURE.md)，最终技术文档见 [`output/pdf/Research_Assistant_Technical_Document_v1.2.pdf`](output/pdf/Research_Assistant_Technical_Document_v1.2.pdf)。
 
 ## 一键启动
 

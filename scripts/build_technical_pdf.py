@@ -32,7 +32,7 @@ OUT_DIR = ROOT / "output" / "pdf"
 TMP_DIR = ROOT / "tmp" / "pdfs"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 TMP_DIR.mkdir(parents=True, exist_ok=True)
-OUT_PDF = OUT_DIR / "Research_Assistant_Technical_Document_v1.1.pdf"
+OUT_PDF = OUT_DIR / "Research_Assistant_Technical_Document_v1.2.pdf"
 
 FONT_REGULAR = Path(r"C:\Windows\Fonts\Deng.ttf")
 FONT_BOLD = Path(r"C:\Windows\Fonts\Dengb.ttf")
@@ -86,6 +86,8 @@ S = {
     "CoverTitle": st("CoverTitle", fontName="RA-Bold", fontSize=31, leading=38, textColor=TEAL_DARK, alignment=TA_LEFT, spaceAfter=5),
     "CoverSubtitle": st("CoverSubtitle", fontName="RA-Bold", fontSize=20.5, leading=29, textColor=INK, alignment=TA_LEFT, spaceAfter=8),
     "CoverDesc": st("CoverDesc", fontSize=11.2, leading=19, textColor=MUTED, alignment=TA_LEFT),
+    "CoverURLMeta": st("CoverURLMeta", fontName="RA-Bold", fontSize=8.2, leading=11, textColor=TEAL, alignment=TA_LEFT),
+    "CoverURL": st("CoverURL", fontName="RA-Bold", fontSize=21.5, leading=29, textColor=TEAL_DARK, alignment=TA_LEFT),
     "MetaLabel": st("MetaLabel", fontName="RA-Bold", fontSize=8.0, leading=11, textColor=TEAL_DARK),
     "MetaValue": st("MetaValue", fontSize=8.4, leading=11.6, textColor=INK),
     "TOCTitle": st("TOCTitle", fontName="RA-Bold", fontSize=18, leading=24, textColor=TEAL_DARK, spaceAfter=10),
@@ -328,7 +330,7 @@ class TechnicalDocTemplate(BaseDocTemplate):
         canv.line(LEFT, PAGE_H - 39, PAGE_W - RIGHT, PAGE_H - 39)
         canv.setFont("RA", 7.3); canv.setFillColor(FAINT)
         canv.drawString(LEFT, PAGE_H - 33, "Research Assistant · 全流程科研助手技术文档")
-        canv.drawRightString(PAGE_W - RIGHT, PAGE_H - 33, "参赛作品技术文档 v1.1")
+        canv.drawRightString(PAGE_W - RIGHT, PAGE_H - 33, "参赛作品技术文档 v1.2")
         canv.line(LEFT, 31, PAGE_W - RIGHT, 31)
         canv.setFont("RA", 7.5); canv.setFillColor(MUTED)
         canv.drawCentredString(PAGE_W / 2, 20, f"第 {doc.page} 页")
@@ -374,11 +376,28 @@ def metric_strip():
 
 # ── 正文：前置部分与第 1–3 章 ───────────────────────────────────────────────
 def add_front_and_s1_s3(story, doc):
-    story += [Spacer(1, 42), P("全国高校 AI 大模型挑战赛 · 参赛作品", "CoverKicker"), Spacer(1, 54),
+    story += [Spacer(1, 42), P("全国高校 AI 大模型挑战赛 · 参赛作品", "CoverKicker"), Spacer(1, 46),
               P("Research Assistant", "CoverTitle"), P("全流程科研助手技术文档", "CoverSubtitle"), Spacer(1, 10),
-              P("基于大模型与多 Agent 架构的科研阅读、论证、写作与可溯源知识工作台", "CoverDesc"), Spacer(1, 115)]
+              P("基于大模型与多 Agent 架构的科研阅读、论证、写作与可溯源知识工作台", "CoverDesc"), Spacer(1, 18)]
+    demo_url = "https://123.56.142.111/"
+    url_box = Table([
+        [P("在线演示 / LIVE DEMO", "CoverURLMeta")],
+        [P(f'<link href="{demo_url}" color="#0F6B5C"><u>{demo_url}</u></link>', "CoverURL")],
+    ], colWidths=[FRAME_W])
+    url_box.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), TEAL_PALE),
+        ("LINEBEFORE", (0, 0), (0, -1), 3.2, TEAL),
+        ("BOX", (0, 0), (-1, -1), 0.55, LINE),
+        ("LEFTPADDING", (0, 0), (-1, -1), 14),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 14),
+        ("TOPPADDING", (0, 0), (-1, 0), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, 0), 0),
+        ("TOPPADDING", (0, 1), (-1, 1), 1),
+        ("BOTTOMPADDING", (0, 1), (-1, 1), 10),
+    ]))
+    story += [url_box, Spacer(1, 48)]
     cover_meta = [
-        [P("作品形态", "MetaLabel"), P("Web 前端 + FastAPI 服务 + LangGraph Agent", "MetaValue"), P("文档版本", "MetaLabel"), P("v1.1", "MetaValue")],
+        [P("作品形态", "MetaLabel"), P("Web 前端 + FastAPI 服务 + LangGraph Agent", "MetaValue"), P("文档版本", "MetaLabel"), P("v1.2", "MetaValue")],
         [P("核心技术", "MetaLabel"), P("Multi-Agent / Hybrid RAG / DocIR / Graph Mining", "MetaValue"), P("日期", "MetaLabel"), P("2026 年 12 月", "MetaValue")],
     ]
     meta = Table(cover_meta, colWidths=[62, 242, 56, 80])
@@ -387,7 +406,7 @@ def add_front_and_s1_s3(story, doc):
         ("LINEBELOW", (0, 1), (-1, 1), 0.6, HexColor("#D7DED8")), ("TOPPADDING", (0, 0), (-1, -1), 7),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 7), ("LEFTPADDING", (0, 0), (-1, -1), 0),
     ]))
-    story += [meta, Spacer(1, 76), P("本文档覆盖：项目概述、需求分析、系统架构设计、AI 技术方案、核心功能实现、创新点说明、测试与部署、总结与展望。", "Small"), PageBreak()]
+    story += [meta, Spacer(1, 48), P("本文档覆盖：项目概述、需求分析、系统架构设计、AI 技术方案、核心功能实现、创新点说明、测试与部署、总结与展望。", "Small"), PageBreak()]
 
     story += [P("摘要", "TOCTitle"),
               P("Research Assistant 面向科研工作者在文献筛选、精读、对比论证、引用溯源与写作转化中的高频痛点，构建了一套以规范化文档资产（DocIR）为地基、以 LangGraph 多智能体编排为中枢、以证据可溯源为正确性标准的全栈科研助手。系统把复杂科研任务拆解为动态 DAG，通过 Supervisor 路由、六类专业 Agent、同层并发执行、Tool Calling 与 Verifier/Reflector 反思回路完成端到端协作；检索层采用查询改写、Dense + BM25 双路召回、RRF 融合、Rerank 与元数据过滤，并以块级原文锚点约束生成答案。项目同时实现扫描件 OCR、541 页长文档流式解析、v1/v7 语义去重与 GitHub 复现性联合报告、PageRank/中心性/社区发现驱动的引用图谱、Future Work 去重、双语联动阅读、CSV→Matplotlib/TikZ 图表以及 SSE 流式执行轨迹。"),

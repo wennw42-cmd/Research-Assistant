@@ -30,3 +30,6 @@ pdf/*.pdf
 pdf/**/*.pdf
 
 tmp/
+
+# 旧版技术文档（v1.2 为正式版本）
+output/pdf/Research_Assistant_Technical_Document_v1.1.pdf
